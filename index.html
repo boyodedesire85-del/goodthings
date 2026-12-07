@@ -177,6 +177,8 @@ const form = (action, h, bouton) => `<form class="card" data-f="${action}">${h}<
 const bouton = (action, arg, texte) => `<button class="sec" data-a="${action}" data-x="${esc(arg)}">${texte}</button>`;
 const role = () => (moi === 'A' && mode === 'supervision' ? 'financeur' : S.personnes.find((p) => p.id === moi).role);
 const vendeurs = () => S.personnes.filter((p) => p.role === 'vendeur');
+const lotsActifs = () => actifs(S, S.lots);
+const articlesActifs = () => actifs(S, S.articles);
 const stockListe = (p) => S.articles.filter((a) => stockDe(S, a.id, p) > 0);
 const artOpts = (p) => stockListe(p).map((a) => [a.id, `${a.nom} (${stockDe(S, a.id, p)} en stock)`]);
 
@@ -275,7 +277,7 @@ const VUES = {
   },
   associe: {
     accueil() {
-      return carteRegles() + S.lots.map((l) => {
+      return carteRegles() + lotsActifs().map((l) => {
         const b = bilanLot(S, l.id);
         return card(`<b>${l.id}</b> ${puce(l.date)}<div class="mut">Bénéfice à ce jour</div><div class="big ${b.benefice < 0 ? 'bad' : 'ok'}">${F(b.benefice)}</div>` +
           jauge(`Vendus ${b.vendu} sur ${b.recu}`, b.ecoule) + jauge('Mise récupérée', b.miseRecuperee) +
@@ -292,16 +294,13 @@ const VUES = {
     stock() {
       const bloques = vendeurs().filter((p) => caisseVendeur(S, p.id).bloque).map((p) => card(`<b class="bad">${p.nom} : reversement en retard</b>, stock bloqué.`, 'alert')).join('');
       return bloques + card('<div class="defile"><table><tr><th>Article</th><th>Moi</th>' + vendeurs().map((p) => `<th>${p.nom}</th>`).join('') + '</tr>' +
-        S.articles.map((a) => `<tr><td>${a.nom}</td><td>${stockDe(S, a.id, 'A')}</td>` + vendeurs().map((p) => `<td>${stockDe(S, a.id, p.id)}</td>`).join('') + '</tr>').join('') + '</table></div>') +
+        articlesActifs().map((a) => `<tr><td>${a.nom}</td><td>${stockDe(S, a.id, 'A')}</td>` + vendeurs().map((p) => `<td>${stockDe(S, a.id, p.id)}</td>`).join('') + '</tr>').join('') + '</table></div>') +
         pli('Donner du stock à un vendeur', form('donner', choix('Article', 'art', artOpts('A')) + nombre('Quantité', 'qte') + choix('Vendeur', 'vers', vendeurs().map((p) => [p.id, p.nom])), 'Remettre le stock')) +
         pli('Un vendeur me rend des invendus', form('rendre', choix('Vendeur et article', 'quoi', vendeurs().flatMap((p) => stockListe(p.id).map((a) => [p.id + '|' + a.id, `${p.nom} · ${a.nom} (${stockDe(S, a.id, p.id)})`]))) + nombre('Quantité rendue', 'qte'), 'J’ai bien repris')) +
-        pli('Réception d’une commande', form('recevoir', choix('Article', 'art', S.articles.map((a) => [a.id, `${a.lot} · ${a.nom}`])) + nombre('Quantité arrivée (cassés compris)', 'qte') +
+        pli('Réception d’une commande', form('recevoir', choix('Article', 'art', articlesActifs().map((a) => [a.id, `${a.lot} · ${a.nom}`])) + nombre('Quantité arrivée (cassés compris)', 'qte') +
           nombre('Dont cassés', 'casse', 'value="0"') + champ('Photo des cassés', 'photo', 'file', 'accept="image/*"'), 'Enregistrer la réception'));
     },
-    depense() {
-      return form('depense', choix('Lot', 'lot', S.lots.map((l) => [l.id, l.id])) + choix('Poste', 'poste', ['Achat', 'Transport en Chine', 'Fret', 'Douane', 'Livraison locale', 'Envoi et change', 'Réception', 'Autre'].map((x) => [x, x])) +
-        montantDevise('Montant', 'montant') + choix('Devise payée', 'devise', DEVISES) + champ('Reçu (numéro ou petite note)', 'ref'), 'Enregistrer la dépense');
-    },
+    depense() { return formDepense(); },
     argent() {
       return hero('Argent de l’affaire que je détiens', F(solde(S, 'A'))) + '<h2>Remises à confirmer</h2>' + aConfirmer('A') +
         pli('Remettre de l’argent à Désiré', form('versDesire', nombre('Montant remis (F)', 'montant') + champsRemise(), 'Déclarer la remise')) +
@@ -338,7 +337,7 @@ const VUES = {
       const verifs = '<div class="puces">' + controles(S).map((c) => c.a === c.b ? puce(`✓ ${c.nom} juste`, 'ok') : puce(`${c.nom} : écart ${c.a - c.b}`, 'bad')).join('') + '</div>';
       return argent + verifs + alertes + '<h2>Remises à confirmer (reçues par moi)</h2>' + aConfirmer(moi) + (pertes || manques || vols ? '<h2>À décider</h2>' + pertes + manques + vols : '') +
         blocEcarts() + (actifs(S, S.retours).length ? '<h2>Retours de clients</h2>' + card(actifs(S, S.retours).map((r) => { const v = S.ventes.find((x) => x.id === r.vente); return row(`${r.qte} × ${article(S, v.art).nom} (${nom(S, v.v)})`, r.rembourse ? `${F(r.rembourse)} rendus par ${nom(S, r.par)}` : 'rien à rendre'); }).join('')) : '') +
-        (moi === 'D' ? blocComptage() : '') + blocCorrection();
+        blocPhotos() + (moi === 'D' ? blocComptage() : '') + blocCorrection();
     },
     quidoit() {
       const ventes = ventesActives(S);
@@ -347,7 +346,7 @@ const VUES = {
         `<h2>Clients → affaire (${F(somme(ventes, (v) => etatVente(S, v).reste))})</h2>` + listeCredits(ventes, false);
     },
     lots() {
-      const liste = S.lots.map((l) => {
+      const liste = lotsActifs().map((l) => {
         const b = bilanLot(S, l.id), p = b.partage;
         let h = `<b>${l.id}</b> ${puce(l.date)}<div class="mut">Bénéfice à ce jour</div><div class="big ${b.benefice < 0 ? 'bad' : 'ok'}">${F(b.benefice)}</div>` +
           jauge('Mise récupérée', b.miseRecuperee) + jauge('Part écoulée', b.ecoule) + bouton('lot', l.id, lotOuvert === l.id ? 'Fermer' : 'Détail');
@@ -357,14 +356,17 @@ const VUES = {
             '<h2>Si le lot était clôturé maintenant</h2><div class="mut">Provisoire : les invendus et les restes à payer ne sont pas comptés.</div>' +(p.deficit ? row('Manque, supporté par Désiré', F(p.deficit), 'bad') : row(`Réserve ${l.reservePct} %`, F(p.reserve)) +
               row(`Part d’Augustin ${l.pctAssocie} %`, F(p.partA)) + row('Part Désiré', F(p.partD))) +
             row('Augustin reçoit (mise + part)', F(p.recoitA)) + row('Désiré reçoit (mise + part)', F(p.recoitD)) +
-            '<h2>Coûts</h2>' + actifs(S, S.depenses).filter((d) => d.lot === l.id).map((d) => row(d.poste, F(d.montant))).join('') +
+            '<h2>Argent mis</h2>' + actifs(S, S.apports).filter((x) => x.lot === l.id).map((x) => row(nom(S, x.personne), F(x.montant))).join('') +
+            '<h2>Coûts</h2>' + actifs(S, S.depenses).filter((d) => d.lot === l.id).map((d) => row(`${d.poste}<div class="mut">payé par ${nom(S, d.par)}${d.ref ? ' · reçu : ' + d.ref : ''}</div>`, F(d.montant))).join('') +
             (moi === 'D' ? `<form data-f="acces"><input type="hidden" name="lot" value="${l.id}">` + nombre('Part d’Augustin dans le bénéfice (%)', 'pct', `value="${l.pctAssocie}" max="100"`) + '<button>Enregistrer</button></form>'
               : row('Part d’Augustin', l.pctAssocie + ' % (fixée par Désiré)'));
+          h += '<h2>Articles</h2>' + articlesActifs().filter((a) => a.lot === l.id).map((a) => pli(`Modifier : ${a.nom} · ${F(a.prix)}`,
+            form('modifierArticle', `<input type="hidden" name="id" value="${a.id}">` + champsArticle(a), 'Enregistrer les changements'))).join('');
           h += pli('Ajouter un article à ce lot', form('article', `<input type="hidden" name="lot" value="${l.id}">` + champsArticle(), 'Ajouter'));
         }
         return card(h);
       }).join('');
-      return liste + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Apport de Désiré', 'apD') + montantDevise('Apport d’Augustin (vide = aucun)', 'apA') +
+      return liste + '<h2>Argent des lots</h2>' + blocArgent() + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Apport de Désiré', 'apD') + montantDevise('Apport d’Augustin (vide = aucun)', 'apA') +
         (moi === 'D' ? nombre('Part d’Augustin dans le bénéfice (%)', 'pct', 'value="0" max="100"') + nombre('Réserve (%)', 'res', `value="${S.reglages.reservePct}" max="100"`) : '<div class="mut">La part de chacun et la réserve sont fixées par Désiré.</div>') +
         champ('Article', 'article') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
         choix('Commission', 'comType', [['fixe', 'Montant fixe'], ['pct', 'Pourcentage']]) + nombre('Valeur de la commission', 'com'), 'Créer le lot') + '</details>';
@@ -427,6 +429,24 @@ function carteRegles() {
   if (a) return pli(`Règles acceptées le ${a.date.slice(0, 10)} · relire`, texteRegles(moi));
   return card('<b>Nos règles : à lire et accepter</b>' + texteRegles(moi) + bouton('accepter', moi, 'J’ai lu et j’accepte'), 'alert w');
 }
+function formDepense() {
+  return form('depense', choix('Lot', 'lot', lotsActifs().map((l) => [l.id, l.id])) + choix('Poste', 'poste', ['Achat', 'Transport en Chine', 'Fret', 'Douane', 'Livraison locale', 'Envoi et change', 'Réception', 'Autre'].map((x) => [x, x])) +
+    montantDevise('Montant', 'montant') + choix('Devise payée', 'devise', DEVISES) + champ('Reçu (numéro ou petite note)', 'ref'), 'Enregistrer la dépense');
+}
+function blocArgent() {
+  const envois = actifs(S, S.reversements).filter((r) => r.de === 'D');
+  return pli('J’ai payé une dépense', formDepense()) +
+    pli('Ajouter de l’argent à un lot', form('apport', choix('Lot', 'lot', lotsActifs().map((l) => [l.id, l.id])) +
+      choix('Argent de', 'de', moi === 'D' ? [['D', 'Désiré'], ['A', 'Augustin']] : [['A', 'Augustin']]) +
+      montantDevise('Montant', 'montant') + choix('Devise', 'devise', DEVISES), 'Ajouter')) +
+    (moi === 'D' ? pli('Envoyer de l’argent à Augustin', form('versAssocie', nombre('Montant envoyé (F)', 'montant') + champsRemise(), 'Déclarer l’envoi') +
+      envois.map((r) => card(ligne('Augustin', r.confirme ? puce('confirmé', 'ok') : puce('en attente', 'warn'), F(r.montant)))).join('')) : '');
+}
+function blocPhotos() {
+  const l = actifs(S, S.sorties).filter((s) => s.photo);
+  if (!l.length) return '';
+  return pli('Photos des casses', l.map((s) => card(`<b>${s.qte} × ${article(S, s.art).nom}</b><div class="mut">${nom(S, s.detenteur)} · ${s.date.slice(0, 10)}</div>` + bouton('photo', s.photo, 'Voir la photo'))).join(''));
+}
 function blocComptage() {
   const l = S.comptages.filter((c) => c.personne === moi).slice(-1);
   return pli('Compter mon argent', form('compter', nombre('Ce que j’ai réellement en main (F)', 'montant'), 'Comparer')) +
@@ -445,8 +465,13 @@ function blocCorrection() {
     form('annuler', choix('Saisie à annuler', 'id', l.map((x) => [x.id, x.texte])) + champ('Motif', 'motif'), 'Annuler cette saisie') +
     faites.map((a) => card(`<s>${a.texte}</s><div class="mut">Annulée par ${nom(S, a.par)} : ${esc(a.motif)}</div>`)).join('') + '</details>';
 }
-const champsArticle = () => champ('Article', 'article') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
-  choix('Commission', 'comType', [['fixe', 'Montant fixe'], ['pct', 'Pourcentage']]) + nombre('Valeur de la commission', 'com') + nombre('Quantité déjà reçue (0 si pas arrivée)', 'qte', 'value="0"');
+const champsArticle = (a) => {
+  const val = (x) => (a ? `value="${x}"` : '');
+  const types = [['fixe', 'Montant fixe'], ['pct', 'Pourcentage']];
+  if (a && a.comType === 'pct') types.reverse();
+  return champ('Article', 'article', 'text', val(a && a.nom)) + nombre('Prix de vente (F)', 'prix', val(a && a.prix)) + nombre('Prix minimum (F)', 'min', val(a && a.min)) +
+    choix('Commission', 'comType', types) + nombre('Valeur de la commission', 'com', val(a && a.com)) + (a ? '' : nombre('Quantité déjà reçue (0 si pas arrivée)', 'qte', 'value="0"'));
+};
 function blocReprise() {
   const reprise = '<details class="pli"><summary>Reprendre une commande déjà lancée</summary>' +
     form('reprise', champ('Date de la commande', 'date', 'date') + nombre('Déjà dépensé par Désiré (F)', 'depD') + nombre('Déjà dépensé par Augustin (F)', 'depA', 'value="0"') + champsArticle(), 'Reprendre cette commande') + '</details>';
@@ -511,20 +536,24 @@ async function jetons(type, corps) {
   garder({ acces: j.access_token, renouvellement: j.refresh_token });
 }
 
-async function appeler(action, donnees, dejaRenouvele) {
+// Envoi parti sans réponse : on ne sait pas s'il est enregistré
+const sansReponse = (action) => Object.assign(new Error(action ? 'Connexion coupée : on ne sait pas si c’est parti. Réappuyez, rien ne sera compté deux fois.' : 'Pas de connexion internet.'), { inconnu: true });
+
+async function appeler(action, donnees, cle, dejaRenouvele) {
   let r;
   try {
-    r = await fetch(`${CONFIG.url}/functions/v1/api`, { method: 'POST', headers: { apikey: CONFIG.cle, Authorization: 'Bearer ' + session.acces, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, donnees }) });
-  } catch (e) { throw new Error('Pas de connexion internet : rien n’a été enregistré.'); }
+    r = await fetch(`${CONFIG.url}/functions/v1/api`, { method: 'POST', headers: { apikey: CONFIG.cle, Authorization: 'Bearer ' + session.acces, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, donnees, cle }) });
+  } catch (e) { throw sansReponse(action); }
   if (r.status === 401 && !dejaRenouvele) {
     await jetons('refresh_token', { refresh_token: session.renouvellement });
-    return appeler(action, donnees, true);
+    return appeler(action, donnees, cle, true);
   }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 || r.status === 403) { sortirDuCompte(); throw new Error(j.erreur || 'Reconnectez-vous.'); }
+  if (r.status >= 500) throw sansReponse(action);
   if (!r.ok) throw new Error(j.erreur || 'Le serveur ne répond pas : réessayez.');
-  S = j.etat; moi = j.qui; MAINTENANT = j.maintenant;
-  return j.message;
+  if (j.etat) { S = j.etat; moi = j.qui; MAINTENANT = j.maintenant; }
+  return j;
 }
 
 function entrer() {
@@ -548,12 +577,25 @@ async function reduire(fichier) {
   return { type: 'image/jpeg', base64: toile.toDataURL('image/jpeg', 0.75).split(',')[1] };
 }
 
+// La même saisie renvoyée après une coupure garde le même numéro
+let enSuspens = null;
 async function envoyer(action, donnees) {
   if (occupe) return false;
   occupe = true; document.body.classList.add('attente');
-  try { dire(await appeler(action, donnees)); rendre(); return true; }
-  catch (err) { dire(err.message, true); return false; }
+  const signature = action + JSON.stringify(donnees);
+  if (!enSuspens || enSuspens.signature !== signature) enSuspens = { signature, cle: crypto.randomUUID() };
+  try { const j = await appeler(action, donnees, enSuspens.cle); enSuspens = null; dire(j.message); rendre(); return true; }
+  catch (err) { if (!err.inconnu) enSuspens = null; dire(err.message, true); return false; }
   finally { occupe = false; document.body.classList.remove('attente'); }
+}
+
+async function voirPhoto(bouton) {
+  try {
+    const { url } = await appeler('photo', { id: bouton.dataset.x });
+    const image = new Image();
+    image.src = url; image.alt = 'Photo de la casse'; image.style.cssText = 'display:block;width:100%;border-radius:12px;margin-top:8px';
+    bouton.replaceWith(image);
+  } catch (err) { dire(err.inconnu ? 'Pas de connexion internet.' : err.message, true); }
 }
 
 function exporter() {
@@ -590,6 +632,7 @@ document.addEventListener('click', (e) => {
   if (n) { ecran = n.dataset.e; rendre(); scrollTo(0, 0); }
   if (a) {
     if (a.dataset.a === 'lot') { lotOuvert = lotOuvert === a.dataset.x ? null : a.dataset.x; rendre(); }
+    else if (a.dataset.a === 'photo') voirPhoto(a);
     else envoyer(a.dataset.a, { id: a.dataset.x });
   }
 });

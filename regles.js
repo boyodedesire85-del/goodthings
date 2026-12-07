@@ -64,6 +64,8 @@ const article = (S, id) => S.articles.find((a) => a.id === id);
 const nom = (S, id) => (S.personnes.find((p) => p.id === id) || { nom: '—' }).nom;
 function commissionVente(a, qte, pu) { return a.comType === 'fixe' ? a.com * qte : Math.round(pu * qte * a.com / 100); }
 
+const propre = (t) => String(t ?? '').replace(/'/g, '’').replace(/"/g, '”').replace(/</g, '‹').replace(/>/g, '›').replace(/&/g, 'et');
+
 // Ventes et crédits
 // Un retour de client réduit la vente : quantité, montant dû, commission
 const retoursDe = (S, idVente) => actifs(S, S.retours).filter((r) => r.vente === idVente);
@@ -245,6 +247,7 @@ function reverser(S, o) {
   exiger(m <= c.aDeclarer, 'Vous ne pouvez déclarer que ' + c.aDeclarer + ' FCFA.');
   const preuve = preuveRemise(o);
   S.reversements.push({ id: nouvelId(S), de: o.de, vers: o.vers, montant: m, date: MAINTENANT, confirme: null, ...preuve });
+  delete S.deblocages[o.de];
 }
 function sortir(S, o) {
   const a = article(S, o.art); const qte = entier(o.qte, 'Quantité');
@@ -292,6 +295,29 @@ function remettreADesire(S, o) {
   S.reversements.push({ id: nouvelId(S), de: 'A', vers: 'D', montant: m, date: MAINTENANT, confirme: null, ...preuve });
 }
 
+function remettreAAssocie(S, o) {
+  const m = entier(o.montant, 'Montant'); const dispo = Math.max(0, enMain(S, 'D'));
+  exiger(m <= dispo, 'Seulement ' + dispo + ' FCFA notés chez Désiré : ajoutez d’abord cet argent à un lot.');
+  const preuve = preuveRemise(o);
+  S.reversements.push({ id: nouvelId(S), de: 'D', vers: 'A', montant: m, date: MAINTENANT, confirme: null, ...preuve });
+}
+function ajouterApport(S, o) {
+  S.apports.push({ id: nouvelId(S), lot: o.lot, personne: o.personne, detenteur: o.personne, montant: entier(o.montant, 'Montant'), date: MAINTENANT });
+}
+function modifierArticle(S, o) {
+  const a = article(S, o.id); exiger(a, 'Article introuvable.');
+  const prix = entier(o.prix, 'Prix de vente'), min = entier(o.min, 'Prix minimum'), com = entier(o.com, 'Commission');
+  exiger(min <= prix, 'Le minimum dépasse le prix de vente.');
+  exiger(o.article, 'Nom de l’article obligatoire.');
+  Object.assign(a, { nom: o.article, prix, min, com, comType: o.comType });
+}
+// Un lot saisi par erreur : rien reçu, rien vendu, rien dépensé
+function lotVide(S, id) {
+  const arts = S.articles.filter((a) => a.lot === id).map((a) => a.id);
+  return !actifs(S, S.stock).some((m) => arts.includes(m.art)) && !actifs(S, S.ventes).some((v) => arts.includes(v.art))
+    && !actifs(S, S.depenses).some((d) => d.lot === id);
+}
+
 // Comptage : chacun déclare ce qu'il a vraiment ; l'écart est noté, jamais corrigé tout seul
 function compter(S, o) {
   const n = Number(o.montant);
@@ -325,6 +351,9 @@ function saisies(S) {
   ajoute(S.retours, 'retour', (r) => S.ventes.find((v) => v.id === r.vente).v, (r) => 'Retour client ' + r.qte + ' article(s) · ' + r.vente);
   ajoute(S.stock, 'stock', (m) => aug(m.de, m.vers) || m.vers, (m) => (m.de ? 'Stock ' + nom(S, m.de) + ' → ' + nom(S, m.vers) : 'Réception') + ' · ' + m.qte + ' × ' + art(m.art));
   ajoute(S.commissionsPayees, 'commission', (c) => c.v, (c) => 'Commission payée ' + f(c.montant) + ' · ' + nom(S, c.v));
+  // Argent mis et lots : seul Désiré les annule
+  ajoute(S.apports, 'apport', () => 'A', (a) => 'Apport ' + f(a.montant) + ' · ' + nom(S, a.personne) + ' · ' + a.lot);
+  ajoute(S.lots.filter((x) => lotVide(S, x.id)), 'lot', () => 'A', (x) => 'Lot ' + x.id + ' (rien reçu ni dépensé)');
   return l.sort((a, b) => b.date.localeCompare(a.date));
 }
 function coherent(S) {
@@ -341,6 +370,7 @@ function annuler(S, o) {
   exiger(!actifs(S, S.remboursements).some((r) => r.sortie === x.id), 'Un remboursement est lié à cette saisie : annulation impossible.');
   const lignes = [x.id];
   if (x.type === 'vente') [S.paiements, S.retours, S.creancesPerdues].forEach((l) => actifs(S, l).filter((y) => y.vente === x.id).forEach((y) => lignes.push(y.id)));
+  if (x.type === 'lot') actifs(S, S.apports).filter((a) => a.lot === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
   const avant = S.annulations.length;
   lignes.forEach((ligne) => S.annulations.push({ id: nouvelId(S), ligne, motif: o.motif, par: o.par, date: MAINTENANT, texte: ligne === x.id ? x.texte : '' }));
   if (!coherent(S)) {
