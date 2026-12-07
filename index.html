@@ -245,6 +245,7 @@ const VUES = {
         card(`<div class="mut">Ma commission à recevoir</div><div class="big">${F(com.due)}</div>` +
           row('Gagnée', F(com.acquise)) + row('Retenue (manque)', F(com.retenue)) + row('Déjà payée', F(com.payee)) +
           (com.resteARetenir ? row('Encore à retenir', F(com.resteARetenir), 'warn') : '')) +
+        pli('Mes dernières ventes', listeVentes(ventesActives(S).filter((v) => v.v === moi))) +
         '<h2>Mon stock</h2>' + (S.articles.filter((a) => bilanStock(S, a.id, moi).recu > 0).map((a) => {
           const b = bilanStock(S, a.id, moi);
           return card(ligne(a.nom, `${F(a.prix)} · minimum ${F(a.min)}`, `${b.reste}<div class="mut">en stock</div>`) +
@@ -256,7 +257,7 @@ const VUES = {
       const l = stockListe(moi);
       if (!l.length) return card('Rien à vendre.') + formRetour();
       return form('vendre', tuiles(moi) + compteur('Quantité', 'qte') +
-        nombre('Prix d\'un article (F)', 'pu', `value="${l[0].prix}"`) +
+        nombre('Vendu à combien, par article ? (F)', 'pu', `required placeholder="${invitePrix(l[0])}"`) +
         '<label><input type="checkbox" name="credit"> Vente à crédit</label>' +
         '<div id="credit" hidden>' + nombre('Payé maintenant (F)', 'paye', 'value="0"') + champ('Client', 'client') + champ('Date promise', 'datePromise', 'date', 'min="${MAINTENANT.slice(0, 10)}"') + '</div>', 'Enregistrer la vente') +
         '<div id="apercu" class="card"></div>' + formRetour();
@@ -337,7 +338,7 @@ const VUES = {
       const verifs = '<div class="puces">' + controles(S).map((c) => c.a === c.b ? puce(`✓ ${c.nom} juste`, 'ok') : puce(`${c.nom} : écart ${c.a - c.b}`, 'bad')).join('') + '</div>';
       return argent + verifs + alertes + '<h2>Remises à confirmer (reçues par moi)</h2>' + aConfirmer(moi) + (pertes || manques || vols ? '<h2>À décider</h2>' + pertes + manques + vols : '') +
         blocEcarts() + (actifs(S, S.retours).length ? '<h2>Retours de clients</h2>' + card(actifs(S, S.retours).map((r) => { const v = S.ventes.find((x) => x.id === r.vente); return row(`${r.qte} × ${article(S, v.art).nom} (${nom(S, v.v)})`, r.rembourse ? `${F(r.rembourse)} rendus par ${nom(S, r.par)}` : 'rien à rendre'); }).join('')) : '') +
-        blocPhotos() + (moi === 'D' ? blocComptage() : '') + blocCorrection();
+        pli('Dernières ventes', listeVentes(ventesActives(S), true)) + blocPhotos() + (moi === 'D' ? blocComptage() : '') + blocCorrection();
     },
     quidoit() {
       const ventes = ventesActives(S);
@@ -360,6 +361,10 @@ const VUES = {
             '<h2>Coûts</h2>' + actifs(S, S.depenses).filter((d) => d.lot === l.id).map((d) => row(`${d.poste}<div class="mut">payé par ${nom(S, d.par)}${d.ref ? ' · reçu : ' + d.ref : ''}</div>`, F(d.montant))).join('') +
             (moi === 'D' ? `<form data-f="acces"><input type="hidden" name="lot" value="${l.id}">` + nombre('Part d’Augustin dans le bénéfice (%)', 'pct', `value="${l.pctAssocie}" max="100"`) + '<button>Enregistrer</button></form>'
               : row('Part d’Augustin', l.pctAssocie + ' % (fixée par Désiré)'));
+          h += '<h2>Marge par article (au prix normal)</h2>' + articlesActifs().filter((a) => a.lot === l.id).map((a) => {
+              const c = coutRevient(S, a.id);
+              return row(`${a.nom}<div class="mut">${c === null ? 'prix d’achat à compléter' : `achat ${F(a.achat)} · revient ${F(c)} · vente ${F(a.prix)}`}</div>`, c === null ? '—' : F(a.prix - c - commissionVente(a, 1, a.prix)));
+            }).join('');
           h += '<h2>Articles</h2>' + articlesActifs().filter((a) => a.lot === l.id).map((a) => pli(`Modifier : ${a.nom} · ${F(a.prix)}`,
             form('modifierArticle', `<input type="hidden" name="id" value="${a.id}">` + champsArticle(a), 'Enregistrer les changements'))).join('');
           h += pli('Ajouter un article à ce lot', form('article', `<input type="hidden" name="lot" value="${l.id}">` + champsArticle(), 'Ajouter'));
@@ -368,8 +373,8 @@ const VUES = {
       }).join('');
       return liste + '<h2>Argent des lots</h2>' + blocArgent() + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Apport de Désiré', 'apD') + montantDevise('Apport d’Augustin (vide = aucun)', 'apA') +
         (moi === 'D' ? nombre('Part d’Augustin dans le bénéfice (%)', 'pct', 'value="0" max="100"') + nombre('Réserve (%)', 'res', `value="${S.reglages.reservePct}" max="100"`) : '<div class="mut">La part de chacun et la réserve sont fixées par Désiré.</div>') +
-        champ('Article', 'article') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
-        choix('Commission', 'comType', [['fixe', 'Montant fixe'], ['pct', 'Pourcentage']]) + nombre('Valeur de la commission', 'com'), 'Créer le lot') + '</details>';
+        champ('Article', 'article') + nombre('Prix d’achat d’un article (F, jamais vu des vendeurs)', 'achat') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
+        choix('Commission', 'comType', [['pct', 'Pourcentage du prix vendu'], ['fixe', 'Montant fixe par article']]) + nombre('Commission (% ou F)', 'com'), 'Créer le lot') + '</details>';
     },
     equipe() {
       const tableStock = (p) => `<table><tr><th>Article</th><th>Reçu</th><th>${p === 'A' ? 'Donné' : 'Vendu'}</th>${p === 'A' ? '<th>Vendu</th>' : ''}<th>Sorti</th><th>Reste</th></tr>` +
@@ -442,6 +447,14 @@ function blocArgent() {
     (moi === 'D' ? pli('Envoyer de l’argent à Augustin', form('versAssocie', nombre('Montant envoyé (F)', 'montant') + champsRemise(), 'Déclarer l’envoi') +
       envois.map((r) => card(ligne('Augustin', r.confirme ? puce('confirmé', 'ok') : puce('en attente', 'warn'), F(r.montant)))).join('')) : '');
 }
+function listeVentes(ventes, detail) {
+  const l = ventes.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 15);
+  if (!l.length) return card('Aucune vente.');
+  return card(l.map((v) => {
+    const e = etatVente(S, v), marge = detail ? margeVente(S, v) : null;
+    return row(`${e.qte} × ${article(S, v.art).nom} à ${F(v.pu)}<div class="mut">${v.date.slice(0, 10)}${detail ? ' · ' + nom(S, v.v) : ''} · commission ${F(Math.round(v.com * e.qte / v.qte))}${marge === null ? '' : ' · marge ' + F(marge)}</div>`, F(e.total));
+  }).join(''));
+}
 function blocPhotos() {
   const l = actifs(S, S.sorties).filter((s) => s.photo);
   if (!l.length) return '';
@@ -465,11 +478,12 @@ function blocCorrection() {
     form('annuler', choix('Saisie à annuler', 'id', l.map((x) => [x.id, x.texte])) + champ('Motif', 'motif'), 'Annuler cette saisie') +
     faites.map((a) => card(`<s>${a.texte}</s><div class="mut">Annulée par ${nom(S, a.par)} : ${esc(a.motif)}</div>`)).join('') + '</details>';
 }
+const invitePrix = (a) => `normal ${a.prix.toLocaleString('fr-FR')} · minimum ${a.min.toLocaleString('fr-FR')}`;
 const champsArticle = (a) => {
   const val = (x) => (a ? `value="${x}"` : '');
-  const types = [['fixe', 'Montant fixe'], ['pct', 'Pourcentage']];
-  if (a && a.comType === 'pct') types.reverse();
-  return champ('Article', 'article', 'text', val(a && a.nom)) + nombre('Prix de vente (F)', 'prix', val(a && a.prix)) + nombre('Prix minimum (F)', 'min', val(a && a.min)) +
+  const types = [['pct', 'Pourcentage du prix vendu'], ['fixe', 'Montant fixe par article']];
+  if (a && a.comType === 'fixe') types.reverse();
+  return champ('Article', 'article', 'text', val(a && a.nom)) + nombre('Prix d’achat d’un article (F, jamais vu des vendeurs)', 'achat', val(a && a.achat || '')) + nombre('Prix de vente (F)', 'prix', val(a && a.prix)) + nombre('Prix minimum (F)', 'min', val(a && a.min)) +
     choix('Commission', 'comType', types) + nombre('Valeur de la commission', 'com', val(a && a.com)) + (a ? '' : nombre('Quantité déjà reçue (0 si pas arrivée)', 'qte', 'value="0"'));
 };
 function blocReprise() {
@@ -508,7 +522,9 @@ function apercu() {
   const a = article(S, f.art.value), qte = Number(f.qte.value), pu = Number(f.pu.value);
   const paye = f.credit.checked ? Number(f.paye.value) : qte * pu;
   const com = commissionVente(a, qte, pu);
-  $('#apercu').innerHTML = row('Total', F(qte * pu)) + row('Ma commission (à l\'encaissement)', F(qte * pu ? Math.round(com * Math.min(paye / (qte * pu), 1)) : 0)) +
+  if (!pu) { $('#apercu').innerHTML = '<div class="mut">Indiquez le prix auquel vous avez vendu : votre commission s’affiche ici.</div>'; return; }
+  const regle = a.comType === 'pct' ? `${a.com} % du prix vendu` : `${F(a.com)} par article`;
+  $('#apercu').innerHTML = row('Total', F(qte * pu)) + row(`Ma commission (${regle})`, F(qte * pu ? Math.round(com * Math.min(paye / (qte * pu), 1)) : 0)) +
     (f.credit.checked ? row('Commission totale une fois payé', F(com)) : '') + (pu < a.min ? row('Prix sous le minimum', F(a.min), 'bad') : '');
 }
 function rendre() {
@@ -639,7 +655,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('input', (e) => {
   if (e.target.name === 'mode') e.target.form.querySelector('[data-mobile]').hidden = e.target.value !== 'mobile';
   const f = e.target.closest('form[data-f=vendre]'); if (!f) return;
-  if (e.target.name === 'art') f.pu.value = article(S, f.art.value).prix;
+  if (e.target.name === 'art') { f.pu.value = ''; f.pu.placeholder = invitePrix(article(S, f.art.value)); }
   apercu();
 });
 document.addEventListener('submit', async (e) => {

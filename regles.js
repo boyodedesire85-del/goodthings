@@ -20,9 +20,9 @@ function donneesFictives() {
       { id: 'LOT-001', date: '2026-09-01', reservePct: 20, pctAssocie: 40, accesAssocie: true },
       { id: 'LOT-002', date: '2026-11-20', reservePct: 20, pctAssocie: 0, accesAssocie: false }],
     articles: [
-      { id: 'ART-001', lot: 'LOT-001', nom: 'Écouteurs', prix: 5000, min: 4000, comType: 'fixe', com: 500 },
-      { id: 'ART-002', lot: 'LOT-001', nom: 'Montre connectée', prix: 12000, min: 10000, comType: 'pct', com: 10 },
-      { id: 'ART-003', lot: 'LOT-002', nom: 'Lampe solaire', prix: 7000, min: 6000, comType: 'fixe', com: 700 }],
+      { id: 'ART-001', lot: 'LOT-001', nom: 'Écouteurs', achat: 2500, prix: 5000, min: 4000, comType: 'fixe', com: 500 },
+      { id: 'ART-002', lot: 'LOT-001', nom: 'Montre connectée', achat: 6000, prix: 12000, min: 10000, comType: 'pct', com: 10 },
+      { id: 'ART-003', lot: 'LOT-002', nom: 'Lampe solaire', achat: 4000, prix: 7000, min: 6000, comType: 'fixe', com: 700 }],
     apports: [], depenses: [], stock: [], ventes: [], paiements: [], reversements: [], sorties: [],
     argentPerdu: [], remboursements: [], creancesPerdues: [], commissionsPayees: [], retours: [], comptages: [], acceptations: [], versionRegles: 1
   };
@@ -65,6 +65,31 @@ const nom = (S, id) => (S.personnes.find((p) => p.id === id) || { nom: '—' }).
 function commissionVente(a, qte, pu) { return a.comType === 'fixe' ? a.com * qte : Math.round(pu * qte * a.com / 100); }
 
 const propre = (t) => String(t ?? '').replace(/'/g, '’').replace(/"/g, '”').replace(/</g, '‹').replace(/>/g, '›').replace(/&/g, 'et');
+
+// Prix d'achat d'un article : facultatif (vide = inconnu)
+function prixAchat(x) {
+  if (x === undefined || x === null || x === '' || Number(x) === 0) return undefined;
+  return entier(x, 'Prix d’achat');
+}
+// Coût de revient d'un article : prix d'achat, augmenté de sa part des frais du lot (transport, douane…)
+function coutRevient(S, idArt) {
+  const a = article(S, idArt);
+  if (!a || !a.achat) return null;
+  const arrives = actifs(S, S.stock).filter((m) => !m.de);
+  let achats = 0;
+  for (const x of actifs(S, S.articles).filter((y) => y.lot === a.lot)) {
+    const qte = somme(arrives.filter((m) => m.art === x.id), (m) => m.qte);
+    if (qte && !x.achat) return null;
+    achats += qte * (x.achat || 0);
+  }
+  const frais = somme(actifs(S, S.depenses).filter((d) => d.lot === a.lot), (d) => d.montant);
+  return Math.round(a.achat * (achats ? Math.max(1, frais / achats) : 1));
+}
+// Ce qu'une vente rapporte : montant, moins coût de revient, moins commission (null si le coût est inconnu)
+function margeVente(S, v) {
+  const cout = coutRevient(S, v.art), qte = qteNette(S, v);
+  return cout === null ? null : qte * v.pu - qte * cout - Math.round(v.com * qte / v.qte);
+}
 
 // Ventes et crédits
 // Un retour de client réduit la vente : quantité, montant dû, commission
@@ -309,7 +334,7 @@ function modifierArticle(S, o) {
   const prix = entier(o.prix, 'Prix de vente'), min = entier(o.min, 'Prix minimum'), com = entier(o.com, 'Commission');
   exiger(min <= prix, 'Le minimum dépasse le prix de vente.');
   exiger(o.article, 'Nom de l’article obligatoire.');
-  Object.assign(a, { nom: o.article, prix, min, com, comType: o.comType });
+  Object.assign(a, { nom: o.article, achat: prixAchat(o.achat), prix, min, com, comType: o.comType });
 }
 // Un lot saisi par erreur : rien reçu, rien vendu, rien dépensé
 function lotVide(S, id) {
@@ -342,7 +367,7 @@ function saisies(S) {
   const aug = (a, b) => (a === 'A' || b === 'A' ? 'A' : null);
   const l = [];
   const ajoute = (liste, type, concerne, texte) => actifs(S, liste).forEach((x) => l.push({ id: x.id, type, concerne: concerne(x), texte: texte(x), date: x.date || '' }));
-  ajoute(S.ventes, 'vente', (v) => v.v, (v) => 'Vente ' + v.id + ' · ' + v.qte + ' × ' + art(v.art) + ' · ' + nom(S, v.v));
+  ajoute(S.ventes, 'vente', (v) => v.v, (v) => 'Vente ' + v.id + ' · ' + v.qte + ' × ' + art(v.art) + ' à ' + f(v.pu) + ' · ' + nom(S, v.v));
   ajoute(S.paiements.filter((p) => (S.ventes.find((v) => v.id === p.vente) || {}).datePromise), 'paiement', (p) => p.par, (p) => 'Encaissement ' + f(p.montant) + ' · ' + p.vente);
   ajoute(S.reversements, 'remise', (r) => aug(r.de, r.vers) || r.de, (r) => 'Remise ' + f(r.montant) + ' · ' + nom(S, r.de) + ' → ' + nom(S, r.vers));
   ajoute(S.depenses, 'depense', (d) => d.par, (d) => 'Dépense ' + f(d.montant) + ' · ' + d.poste + ' · ' + d.lot);
@@ -387,7 +412,7 @@ function ajouterArticle(S, o) {
   const qte = Number(o.qte || 0);
   exiger(Number.isInteger(qte) && qte >= 0, 'Quantité reçue incorrecte.');
   const id = 'ART-' + String(S.articles.length + 1).padStart(3, '0');
-  S.articles.push({ id, lot: o.lot, nom: o.article, prix, min, comType: o.comType, com });
+  S.articles.push({ id, lot: o.lot, nom: o.article, achat: prixAchat(o.achat), prix, min, comType: o.comType, com });
   if (qte) S.stock.push({ id: nouvelId(S), art: id, qte, de: null, vers: 'A', date: MAINTENANT });
   return id;
 }
