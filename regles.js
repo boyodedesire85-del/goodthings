@@ -1,0 +1,424 @@
+// Fichier fabriqué par construire.js : ne pas modifier
+// ---------- Calculs purs (sans écran) : réutilisables pour la vraie application ----------
+let MAINTENANT = '2026-12-05T12:00';
+const heures = (d) => (new Date(MAINTENANT) - new Date(d)) / 36e5;
+const jours = (d) => Math.floor(heures(d) / 24);
+const somme = (l, f) => l.reduce((s, x) => s + f(x), 0);
+
+function donneesFictives() {
+  let n = 0;
+  const l = (o) => Object.assign({ id: 'L' + (++n) }, o);
+  const S = {
+    reglages: { delaiH: 72, plafond: 50000, creditPerteJ: 60, reservePct: 20 },
+    personnes: [
+      { id: 'D', nom: 'Désiré', role: 'financeur' }, { id: 'A', nom: 'Augustin', role: 'associe' },
+      { id: 'V1', nom: 'Vendeur 1', role: 'vendeur' }, { id: 'V2', nom: 'Vendeur 2', role: 'vendeur' }],
+    // FCFA pour 1 unité. Euro : parité fixe. Dollar : cours variable, saisi par Désiré (indicatif).
+    taux: { XOF: 1, EUR: 655.957, USD: 606, dateUSD: '2026-12-05' },
+    deblocages: {}, annulations: [],
+    lots: [
+      { id: 'LOT-001', date: '2026-09-01', reservePct: 20, pctAssocie: 40, accesAssocie: true },
+      { id: 'LOT-002', date: '2026-11-20', reservePct: 20, pctAssocie: 0, accesAssocie: false }],
+    articles: [
+      { id: 'ART-001', lot: 'LOT-001', nom: 'Écouteurs', prix: 5000, min: 4000, comType: 'fixe', com: 500 },
+      { id: 'ART-002', lot: 'LOT-001', nom: 'Montre connectée', prix: 12000, min: 10000, comType: 'pct', com: 10 },
+      { id: 'ART-003', lot: 'LOT-002', nom: 'Lampe solaire', prix: 7000, min: 6000, comType: 'fixe', com: 700 }],
+    apports: [], depenses: [], stock: [], ventes: [], paiements: [], reversements: [], sorties: [],
+    argentPerdu: [], remboursements: [], creancesPerdues: [], commissionsPayees: [], retours: [], comptages: [], acceptations: [], versionRegles: 1
+  };
+  const ap = (lot, p, montant) => S.apports.push(l({ lot, personne: p, detenteur: p, montant }));
+  ap('LOT-001', 'D', 340000); ap('LOT-001', 'A', 60000); ap('LOT-002', 'D', 200000);
+  const dep = (lot, poste, montant, par) => S.depenses.push(l({ lot, poste, montant, par }));
+  dep('LOT-001', 'Achat', 220000, 'D'); dep('LOT-001', 'Transport en Chine', 30000, 'D'); dep('LOT-001', 'Fret', 80000, 'D');
+  dep('LOT-001', 'Envoi et change', 8000, 'D'); dep('LOT-001', 'Douane', 40000, 'A'); dep('LOT-001', 'Livraison locale', 10000, 'A');
+  dep('LOT-002', 'Achat', 150000, 'D'); dep('LOT-002', 'Envoi et change', 5000, 'D');
+  const mv = (art, qte, de, vers) => S.stock.push(l({ art, qte, de, vers, date: '2026-09-15' }));
+  mv('ART-001', 60, null, 'A'); mv('ART-002', 40, null, 'A');
+  mv('ART-001', 30, 'A', 'V1'); mv('ART-001', 20, 'A', 'V2'); mv('ART-002', 20, 'A', 'V1'); mv('ART-002', 12, 'A', 'V2');
+  S.sorties.push(l({ type: 'casse', art: 'ART-001', qte: 2, detenteur: 'A', date: '2026-09-15', photo: 'photo.jpg', retenue: 0 }));
+  S.sorties.push(l({ type: 'echantillon', art: 'ART-002', qte: 1, detenteur: 'V1', date: '2026-09-18', retenue: 0 }));
+  S.sorties.push(l({ type: 'manque', art: 'ART-002', qte: 1, detenteur: 'V2', date: '2026-11-30', retenue: 12000 }));
+  const vte = (id, art, v, qte, pu, date, paye, client, datePromise) => {
+    const a = S.articles.find((x) => x.id === art);
+    S.ventes.push({ id, art, v, qte, pu, date, client: client || '', datePromise: datePromise || null, com: commissionVente(a, qte, pu) });
+    if (paye) S.paiements.push(l({ vente: id, montant: paye, date, par: v }));
+  };
+  vte('VTE-001', 'ART-001', 'V1', 10, 5000, '2026-09-20T10:00', 50000);
+  vte('VTE-002', 'ART-002', 'V1', 2, 11000, '2026-09-20T11:00', 10000, 'Client fictif A', '2026-09-25');
+  vte('VTE-003', 'ART-002', 'V1', 6, 12000, '2026-10-02T09:00', 72000);
+  vte('VTE-004', 'ART-001', 'V1', 6, 4500, '2026-12-04T17:00', 27000);
+  vte('VTE-005', 'ART-001', 'V2', 8, 5000, '2026-11-28T10:00', 40000);
+  vte('VTE-006', 'ART-002', 'V2', 3, 12000, '2026-11-29T15:00', 12000, 'Client fictif B', '2026-12-15');
+  const rv = (de, vers, montant, date, confirme, ref) => S.reversements.push(l({ de, vers, montant, date, confirme, ref }));
+  rv('V1', 'D', 100000, '2026-10-03T10:00', '2026-10-04', 'REF-FICTIVE-1');
+  rv('V1', 'A', 32000, '2026-10-04T10:00', '2026-10-06', 'REF-FICTIVE-2');
+  rv('V2', 'A', 20000, '2026-12-05T08:00', null, 'REF-FICTIVE-3');
+  S.commissionsPayees.push(l({ v: 'V1', lot: 'LOT-001', montant: 12000, par: 'A' }));
+  S.suivant = 100; S.vteSuivante = 7;
+  return S;
+}
+
+const nouvelId = (S) => 'N' + (S.suivant++);
+const actifs = (S, liste) => liste.filter((x) => !S.annulations.some((a) => a.ligne === x.id));
+const article = (S, id) => S.articles.find((a) => a.id === id);
+const nom = (S, id) => (S.personnes.find((p) => p.id === id) || { nom: '—' }).nom;
+function commissionVente(a, qte, pu) { return a.comType === 'fixe' ? a.com * qte : Math.round(pu * qte * a.com / 100); }
+
+// Ventes et crédits
+// Un retour de client réduit la vente : quantité, montant dû, commission
+const retoursDe = (S, idVente) => actifs(S, S.retours).filter((r) => r.vente === idVente);
+const qteNette = (S, v) => v.qte - somme(retoursDe(S, v.id), (r) => r.qte);
+const vendeursEtAssocie = (S) => S.personnes.filter((p) => p.role !== 'financeur');
+function etatVente(S, v) {
+  const qte = qteNette(S, v);
+  const total = qte * v.pu;
+  const paye = somme(actifs(S, S.paiements).filter((p) => p.vente === v.id), (p) => p.montant)
+    - somme(retoursDe(S, v.id), (r) => r.rembourse);
+  const perdu = Math.min(somme(actifs(S, S.creancesPerdues).filter((c) => c.vente === v.id), (c) => c.montant), total - paye);
+  const reste = total - paye - perdu;
+  const retard = reste > 0 && v.datePromise && jours(v.datePromise + 'T23:59') >= 0 ? jours(v.datePromise) : 0;
+  return { qte, total, paye, perdu, reste, retard, aPasserEnPerte: reste > 0 && retard >= S.reglages.creditPerteJ,
+    comAcquise: total ? Math.round(v.com * qte / v.qte * Math.min(paye, total) / total) : 0 };
+}
+const ventesActives = (S) => actifs(S, S.ventes);
+
+// Stock
+function stockDe(S, art, p) {
+  return somme(actifs(S, S.stock).filter((m) => m.art === art), (m) => (m.vers === p ? m.qte : 0) - (m.de === p ? m.qte : 0))
+    - somme(ventesActives(S).filter((v) => v.art === art && v.v === p), (v) => qteNette(S, v))
+    - somme(actifs(S, S.sorties).filter((s) => s.art === art && s.detenteur === p), (s) => s.qte);
+}
+
+function bilanStock(S, art, p) {
+  const mv = actifs(S, S.stock).filter((m) => m.art === art);
+  return { recu: somme(mv.filter((m) => m.vers === p), (m) => m.qte),
+    donne: somme(mv.filter((m) => m.de === p), (m) => m.qte),
+    vendu: somme(ventesActives(S).filter((v) => v.art === art && v.v === p), (v) => qteNette(S, v)),
+    sorti: somme(actifs(S, S.sorties).filter((s) => s.art === art && s.detenteur === p), (s) => s.qte),
+    reste: stockDe(S, art, p) };
+}
+
+// Devises : les comptes sont tenus en FCFA ; une saisie en € ou $ est convertie au taux du jour, puis figée
+function enFCFA(S, montant, devise) {
+  const m = Number(montant), t = S.taux[devise];
+  exiger(t > 0 && m > 0, 'Montant : nombre positif attendu.');
+  return Math.round(m * t);
+}
+
+// Argent détenu par un vendeur, du plus ancien encaissement au plus récent
+function caisseVendeur(S, vid) {
+  const lotDe = (idVente) => article(S, S.ventes.find((v) => v.id === idVente).art).lot;
+  const lignes = actifs(S, S.paiements).filter((p) => p.par === vid)
+    .map((p) => ({ lot: lotDe(p.vente), reste: p.montant, date: p.date }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const retirer = (liste, montant, lot) => {
+    for (const x of liste) { if (lot && x.lot !== lot) continue; const pris = Math.min(x.reste, montant); x.reste -= pris; montant -= pris; }
+  };
+  actifs(S, S.argentPerdu).filter((a) => a.personne === vid).forEach((a) => retirer(lignes, a.montant, a.lot));
+  actifs(S, S.retours).filter((r) => r.par === vid).forEach((r) => retirer(lignes, r.rembourse, lotDe(r.vente)));
+  const rev = actifs(S, S.reversements).filter((r) => r.de === vid);
+  const confirme = somme(rev.filter((r) => r.confirme), (r) => r.montant);
+  const attente = somme(rev.filter((r) => !r.confirme), (r) => r.montant);
+  const nonDeclare = lignes.map((x) => Object.assign({}, x));
+  retirer(nonDeclare, confirme + attente);
+  const ouvertes = nonDeclare.filter((x) => x.reste > 0);
+  const detenu = somme(lignes, (x) => x.reste) - confirme;
+  const aDeclarer = somme(ouvertes, (x) => x.reste);
+  const retard = ouvertes.some((x) => heures(x.date) > S.reglages.delaiH);
+  return { detenu, attente, aDeclarer, ouvertes, retard, plafond: aDeclarer >= S.reglages.plafond,
+    bloque: retard && !S.deblocages[vid] };
+}
+
+// Soldes de Désiré et de l'associé
+function solde(S, p) {
+  return somme(actifs(S, S.apports).filter((a) => a.detenteur === p), (a) => a.montant)
+    - somme(actifs(S, S.depenses).filter((d) => d.par === p), (d) => d.montant)
+    + somme(actifs(S, S.paiements).filter((x) => x.par === p), (x) => x.montant)
+    - somme(actifs(S, S.retours).filter((r) => r.par === p), (r) => r.rembourse)
+    + somme(actifs(S, S.reversements).filter((r) => r.vers === p && r.confirme), (r) => r.montant)
+    + somme(actifs(S, S.remboursements).filter((r) => r.vers === p), (r) => r.montant)
+    - somme(actifs(S, S.reversements).filter((r) => r.de === p && r.confirme), (r) => r.montant)
+    - somme(actifs(S, S.commissionsPayees).filter((c) => c.par === p), (c) => c.montant)
+    - somme(actifs(S, S.argentPerdu).filter((a) => a.personne === p), (a) => a.montant);
+}
+
+// Commissions d'un vendeur, lot par lot (la retenue ne dépasse pas la commission du lot)
+function commissions(S, vid, lot) {
+  const lots = lot ? [lot] : S.lots.map((x) => x.id);
+  const r = { acquise: 0, retenue: 0, resteARetenir: 0, payee: 0, due: 0 };
+  for (const id of lots) {
+    const acq = somme(ventesActives(S).filter((v) => v.v === vid && article(S, v.art).lot === id), (v) => etatVente(S, v).comAcquise);
+    const demande = somme(actifs(S, S.sorties).filter((s) => s.detenteur === vid && article(S, s.art).lot === id), (s) => s.retenue || 0)
+      + somme(actifs(S, S.argentPerdu).filter((a) => a.personne === vid && a.lot === id), (a) => a.retenue || 0);
+    const ret = Math.min(demande, acq);
+    r.acquise += acq; r.retenue += ret; r.resteARetenir += demande - ret;
+    r.payee += somme(actifs(S, S.commissionsPayees).filter((c) => c.v === vid && c.lot === id), (c) => c.montant);
+  }
+  r.due = r.acquise - r.retenue - r.payee;
+  return r;
+}
+
+function partage(benefice, apportD, apportA, pctA, reservePct) {
+  if (benefice <= 0) {
+    return { deficit: -benefice, reserve: 0, partA: 0, partD: 0, reserveA: 0, recoitA: apportA, recoitD: apportD + benefice };
+  }
+  const reserve = Math.round(benefice * reservePct / 100);
+  const partA = Math.round((benefice - reserve) * pctA / 100);
+  const partD = benefice - reserve - partA;
+  return { deficit: 0, reserve, partA, partD, reserveA: Math.round(reserve * pctA / 100), recoitA: apportA + partA, recoitD: apportD + partD };
+}
+
+function bilanLot(S, id) {
+  const lot = S.lots.find((x) => x.id === id);
+  const arts = S.articles.filter((a) => a.lot === id).map((a) => a.id);
+  const ventes = ventesActives(S).filter((v) => arts.includes(v.art));
+  const du = (l) => actifs(S, l).filter((x) => x.lot === id);
+  const cout = somme(du(S.depenses), (d) => d.montant);
+  const encaisse = somme(ventes, (v) => etatVente(S, v).paye);
+  const restes = somme(ventes, (v) => etatVente(S, v).reste);
+  const rembourse = somme(du(S.remboursements), (r) => r.montant);
+  const vendeurs = vendeursEtAssocie(S).map((p) => commissions(S, p.id, id));
+  const com = somme(vendeurs, (c) => c.acquise - c.retenue);
+  const perdu = somme(du(S.argentPerdu), (a) => a.montant);
+  const benefice = encaisse + rembourse - cout - com - perdu;
+  const apD = somme(du(S.apports).filter((a) => a.personne === 'D'), (a) => a.montant);
+  const apA = somme(du(S.apports).filter((a) => a.personne === 'A'), (a) => a.montant);
+  const recu = somme(actifs(S, S.stock).filter((m) => arts.includes(m.art) && !m.de), (m) => m.qte);
+  const vendu = somme(ventes, (v) => qteNette(S, v));
+  return { lot, cout, encaisse, restes, rembourse, com, perdu, benefice, apD, apA, recu, vendu,
+    ecoule: recu ? Math.round(100 * vendu / recu) : 0,
+    miseRecuperee: cout ? Math.min(100, Math.round(100 * encaisse / cout)) : 0,
+    partage: partage(benefice, apD, apA, lot.pctAssocie, lot.reservePct) };
+}
+
+function controles(S) {
+  const vendeurs = S.personnes.filter((p) => p.role === 'vendeur');
+  const ventes = ventesActives(S);
+  const t = (l) => somme(actifs(S, l), (x) => x.montant);
+  const entre = t(S.apports) + t(S.paiements) + t(S.remboursements);
+  const sorti = t(S.depenses) + t(S.commissionsPayees) + t(S.argentPerdu) + somme(actifs(S, S.retours), (r) => r.rembourse)
+    + solde(S, 'D') + solde(S, 'A') + somme(vendeurs, (p) => caisseVendeur(S, p.id).detenu);
+  const recu = somme(actifs(S, S.stock).filter((m) => !m.de), (m) => m.qte);
+  const marchandise = somme(ventes, (v) => qteNette(S, v)) + somme(actifs(S, S.sorties), (s) => s.qte)
+    + somme(S.articles, (a) => somme(S.personnes, (p) => stockDe(S, a.id, p.id)));
+  const vendu = somme(ventes, (v) => etatVente(S, v).total);
+  const detail = somme(actifs(S, S.reversements).filter((r) => r.confirme && vendeurs.some((p) => p.id === r.de)), (r) => r.montant)
+    + somme(vendeurs, (p) => caisseVendeur(S, p.id).detenu)
+    + somme(ventes, (v) => etatVente(S, v).reste + etatVente(S, v).perdu)
+    + somme(actifs(S, S.argentPerdu).filter((a) => vendeurs.some((p) => p.id === a.personne)), (a) => a.montant)
+    + somme(actifs(S, S.paiements).filter((x) => !vendeurs.some((p) => p.id === x.par)), (x) => x.montant)
+    - somme(actifs(S, S.retours).filter((r) => !vendeurs.some((p) => p.id === r.par)), (r) => r.rembourse);
+  return [
+    { nom: 'Argent', a: entre, b: sorti },
+    { nom: 'Marchandise', a: recu, b: marchandise },
+    { nom: 'Ventes', a: vendu, b: detail }];
+}
+
+// ---------- Saisies : chaque action vérifie la règle puis AJOUTE une ligne ----------
+function exiger(cond, message) { if (!cond) throw new Error(message); }
+const entier = (x, quoi) => { const n = Number(x); exiger(Number.isInteger(n) && n > 0, quoi + ' : nombre entier positif attendu.'); return n; };
+
+function vendre(S, o) {
+  const a = article(S, o.art); const qte = entier(o.qte, 'Quantité'); const pu = entier(o.pu, 'Prix');
+  const paye = Number(o.paye || 0); const total = qte * pu;
+  exiger(a && qte <= stockDe(S, a.id, o.v), 'Pas assez de stock.');
+  exiger(pu >= a.min, 'Prix sous le minimum autorisé (' + a.min + ' FCFA).');
+  exiger(Number.isInteger(paye) && paye >= 0 && paye <= total, 'Montant payé entre 0 et ' + total + '.');
+  if (paye < total) exiger(o.client && o.datePromise, 'Crédit : le nom du client et la date promise sont obligatoires.');
+  const id = 'VTE-' + String(S.vteSuivante++).padStart(3, '0');
+  S.ventes.push({ id, art: a.id, v: o.v, qte, pu, date: MAINTENANT, client: o.client || '', datePromise: paye < total ? o.datePromise : null, com: commissionVente(a, qte, pu) });
+  if (paye) S.paiements.push({ id: nouvelId(S), vente: id, montant: paye, date: MAINTENANT, par: o.v });
+  return id;
+}
+function encaisser(S, o) {
+  const v = S.ventes.find((x) => x.id === o.vente); const m = entier(o.montant, 'Montant'); const e = etatVente(S, v);
+  exiger(m <= e.reste + e.perdu, 'Le client ne doit que ' + (e.reste + e.perdu) + ' FCFA.');
+  S.paiements.push({ id: nouvelId(S), vente: v.id, montant: m, date: MAINTENANT, par: v.v });
+}
+function preuveRemise(o) {
+  if (o.mode === 'especes') return { mode: 'especes', ref: '' };
+  exiger(o.ref, 'Mobile money : le numéro de la transaction est obligatoire.');
+  return { mode: 'mobile', ref: o.ref };
+}
+function reverser(S, o) {
+  const m = entier(o.montant, 'Montant'); const c = caisseVendeur(S, o.de);
+  exiger(m <= c.aDeclarer, 'Vous ne pouvez déclarer que ' + c.aDeclarer + ' FCFA.');
+  const preuve = preuveRemise(o);
+  S.reversements.push({ id: nouvelId(S), de: o.de, vers: o.vers, montant: m, date: MAINTENANT, confirme: null, ...preuve });
+}
+function sortir(S, o) {
+  const a = article(S, o.art); const qte = entier(o.qte, 'Quantité');
+  exiger(a && qte <= stockDe(S, a.id, o.detenteur), 'Pas assez de stock.');
+  if (o.type === 'casse') exiger(o.photo, 'Casse : la photo est obligatoire.');
+  S.sorties.push({ id: nouvelId(S), type: o.type, art: a.id, qte, detenteur: o.detenteur, date: MAINTENANT, photo: o.photo || '',
+    retenue: o.type === 'manque' ? qte * a.prix : 0 });
+}
+function perdreArgent(S, o) {
+  let m = entier(o.montant, 'Montant'); const c = caisseVendeur(S, o.personne);
+  exiger(m <= c.aDeclarer, 'Vous ne détenez que ' + c.aDeclarer + ' FCFA non remis.');
+  for (const x of c.ouvertes) {
+    const part = Math.min(m, x.reste); if (!part) continue; m -= part;
+    S.argentPerdu.push({ id: nouvelId(S), lot: x.lot, personne: o.personne, motif: o.motif, montant: part, retenue: o.motif === 'manque' ? part : 0, date: MAINTENANT });
+  }
+}
+// Retour d'un client : l'article revient en stock ; on ne rembourse que ce qui dépasse le nouveau montant dû
+function retourClient(S, o) {
+  const v = S.ventes.find((x) => x.id === o.vente); exiger(v, 'Choisissez une vente.');
+  const e = etatVente(S, v); const qte = entier(o.qte, 'Quantité');
+  exiger(qte <= e.qte, 'Cette vente ne compte que ' + e.qte + ' article(s).');
+  const rembourse = Math.max(0, e.paye - (e.qte - qte) * v.pu);
+  const vendeur = S.personnes.find((p) => p.id === o.par).role === 'vendeur';
+  if (vendeur) exiger(rembourse <= caisseVendeur(S, o.par).aDeclarer, 'Pas assez d’argent en main : choisissez « Désiré rembourse ».');
+  S.retours.push({ id: nouvelId(S), vente: v.id, qte, rembourse, par: o.par, date: MAINTENANT });
+  return rembourse;
+}
+// Invendus rendus : saisi par celui qui les reçoit (l'associé), pour qu'un vendeur ne puisse pas masquer un manque
+function rendreStock(S, o) {
+  const qte = entier(o.qte, 'Quantité');
+  exiger(qte <= stockDe(S, o.art, o.de), 'Ce vendeur n’en a pas autant.');
+  S.stock.push({ id: nouvelId(S), art: o.art, qte, de: o.de, vers: 'A', date: MAINTENANT });
+}
+const peutValider = (qui, concerne) => qui === 'D' || (qui === 'A' && concerne !== 'A');
+
+// Argent qu'une personne doit avoir en main aujourd'hui (remises déjà déclarées retirées)
+function enMain(S, p) {
+  if (S.personnes.find((x) => x.id === p).role === 'vendeur') return caisseVendeur(S, p).aDeclarer;
+  return solde(S, p) - somme(actifs(S, S.reversements).filter((r) => r.de === p && !r.confirme), (r) => r.montant);
+}
+function remettreADesire(S, o) {
+  const m = entier(o.montant, 'Montant'); const dispo = enMain(S, 'A');
+  exiger(m <= dispo, 'Vous ne pouvez déclarer que ' + dispo + ' FCFA.');
+  const preuve = preuveRemise(o);
+  S.reversements.push({ id: nouvelId(S), de: 'A', vers: 'D', montant: m, date: MAINTENANT, confirme: null, ...preuve });
+}
+
+// Comptage : chacun déclare ce qu'il a vraiment ; l'écart est noté, jamais corrigé tout seul
+function compter(S, o) {
+  const n = Number(o.montant);
+  exiger(o.montant !== '' && Number.isInteger(n) && n >= 0, 'Montant compté : nombre entier attendu.');
+  const attendu = enMain(S, o.personne);
+  const c = { id: nouvelId(S), personne: o.personne, compte: n, attendu, ecart: n - attendu, date: MAINTENANT, traite: false };
+  S.comptages.push(c);
+  return c;
+}
+function retenirEcart(S, id) {
+  const c = S.comptages.find((x) => x.id === id);
+  exiger(c && !c.traite && c.ecart < 0, 'Aucun manque à retenir.');
+  const montant = Math.min(-c.ecart, caisseVendeur(S, c.personne).aDeclarer);
+  perdreArgent(S, { personne: c.personne, motif: 'manque', montant });
+  c.traite = true;
+}
+
+// Correction : on n'efface rien, on ajoute une ligne qui annule
+function saisies(S) {
+  const f = (n) => n.toLocaleString('fr-FR') + ' F';
+  const art = (id) => article(S, id).nom;
+  const aug = (a, b) => (a === 'A' || b === 'A' ? 'A' : null);
+  const l = [];
+  const ajoute = (liste, type, concerne, texte) => actifs(S, liste).forEach((x) => l.push({ id: x.id, type, concerne: concerne(x), texte: texte(x), date: x.date || '' }));
+  ajoute(S.ventes, 'vente', (v) => v.v, (v) => 'Vente ' + v.id + ' · ' + v.qte + ' × ' + art(v.art) + ' · ' + nom(S, v.v));
+  ajoute(S.paiements.filter((p) => (S.ventes.find((v) => v.id === p.vente) || {}).datePromise), 'paiement', (p) => p.par, (p) => 'Encaissement ' + f(p.montant) + ' · ' + p.vente);
+  ajoute(S.reversements, 'remise', (r) => aug(r.de, r.vers) || r.de, (r) => 'Remise ' + f(r.montant) + ' · ' + nom(S, r.de) + ' → ' + nom(S, r.vers));
+  ajoute(S.depenses, 'depense', (d) => d.par, (d) => 'Dépense ' + f(d.montant) + ' · ' + d.poste + ' · ' + d.lot);
+  ajoute(S.sorties, 'sortie', (s) => s.detenteur, (s) => 'Sortie (' + s.type + ') ' + s.qte + ' × ' + art(s.art) + ' · ' + nom(S, s.detenteur));
+  ajoute(S.argentPerdu, 'argent', (a) => a.personne, (a) => 'Argent perdu ' + f(a.montant) + ' · ' + nom(S, a.personne));
+  ajoute(S.retours, 'retour', (r) => S.ventes.find((v) => v.id === r.vente).v, (r) => 'Retour client ' + r.qte + ' article(s) · ' + r.vente);
+  ajoute(S.stock, 'stock', (m) => aug(m.de, m.vers) || m.vers, (m) => (m.de ? 'Stock ' + nom(S, m.de) + ' → ' + nom(S, m.vers) : 'Réception') + ' · ' + m.qte + ' × ' + art(m.art));
+  ajoute(S.commissionsPayees, 'commission', (c) => c.v, (c) => 'Commission payée ' + f(c.montant) + ' · ' + nom(S, c.v));
+  return l.sort((a, b) => b.date.localeCompare(a.date));
+}
+function coherent(S) {
+  return S.articles.every((a) => S.personnes.every((p) => stockDe(S, a.id, p.id) >= 0))
+    && S.personnes.filter((p) => p.role === 'vendeur').every((p) => { const c = caisseVendeur(S, p.id); return c.detenu >= 0 && c.detenu >= c.attente; })
+    && ventesActives(S).every((v) => qteNette(S, v) >= 0 && etatVente(S, v).paye >= 0 && etatVente(S, v).reste >= 0)
+    && controles(S).every((c) => c.a === c.b);
+}
+function annuler(S, o) {
+  const x = saisies(S).find((s) => s.id === o.id);
+  exiger(x, 'Choisissez la saisie à annuler.');
+  exiger(peutValider(o.par, x.concerne), 'Cela vous concerne : seul Désiré peut annuler.');
+  exiger(o.motif, 'Le motif est obligatoire.');
+  exiger(!actifs(S, S.remboursements).some((r) => r.sortie === x.id), 'Un remboursement est lié à cette saisie : annulation impossible.');
+  const lignes = [x.id];
+  if (x.type === 'vente') [S.paiements, S.retours, S.creancesPerdues].forEach((l) => actifs(S, l).filter((y) => y.vente === x.id).forEach((y) => lignes.push(y.id)));
+  const avant = S.annulations.length;
+  lignes.forEach((ligne) => S.annulations.push({ id: nouvelId(S), ligne, motif: o.motif, par: o.par, date: MAINTENANT, texte: ligne === x.id ? x.texte : '' }));
+  if (!coherent(S)) {
+    S.annulations.length = avant;
+    throw new Error('Annulation impossible : d’autres saisies en dépendent (stock donné, argent déjà remis). Annulez-les d’abord.');
+  }
+}
+
+// Reprise des commandes lancées avant l'application
+function ajouterArticle(S, o) {
+  const prix = entier(o.prix, 'Prix de vente'), min = entier(o.min, 'Prix minimum'), com = entier(o.com, 'Commission');
+  exiger(min <= prix, 'Le minimum dépasse le prix de vente.');
+  exiger(o.article, 'Nom de l’article obligatoire.');
+  const qte = Number(o.qte || 0);
+  exiger(Number.isInteger(qte) && qte >= 0, 'Quantité reçue incorrecte.');
+  const id = 'ART-' + String(S.articles.length + 1).padStart(3, '0');
+  S.articles.push({ id, lot: o.lot, nom: o.article, prix, min, comType: o.comType, com });
+  if (qte) S.stock.push({ id: nouvelId(S), art: id, qte, de: null, vers: 'A', date: MAINTENANT });
+  return id;
+}
+function reprendreLot(S, o) {
+  const d = Number(o.depD || 0), a = Number(o.depA || 0);
+  exiger(Number.isInteger(d) && Number.isInteger(a) && d >= 0 && a >= 0 && d + a > 0, 'Indiquez ce qui a déjà été dépensé.');
+  exiger(o.date, 'Date de la commande obligatoire.');
+  const id = 'LOT-' + String(S.lots.length + 1).padStart(3, '0');
+  ajouterArticle(S, Object.assign({}, o, { lot: id }));
+  S.lots.push({ id, date: o.date, reservePct: S.reglages.reservePct, pctAssocie: 0, accesAssocie: true, reprise: true });
+  [['D', d], ['A', a]].filter(([, m]) => m > 0).forEach(([p, m]) => {
+    S.apports.push({ id: nouvelId(S), lot: id, personne: p, detenteur: p, montant: m });
+    S.depenses.push({ id: nouvelId(S), lot: id, poste: 'Dépensé avant l’application', montant: m, par: p, date: o.date });
+  });
+  return id;
+}
+function venteAncienne(S, o) {
+  const a = article(S, o.art); const qte = entier(o.qte, 'Quantité'), pu = entier(o.pu, 'Prix');
+  const total = qte * pu, paye = Number(o.paye || 0);
+  exiger(a && qte <= stockDe(S, a.id, o.v), 'Pas assez de stock : enregistrez d’abord la réception et la remise du stock.');
+  exiger(Number.isInteger(paye) && paye >= 0 && paye <= total, 'Montant payé entre 0 et ' + total + '.');
+  exiger(o.date, 'Date de la vente obligatoire.');
+  if (paye < total) exiger(o.client && o.datePromise, 'Crédit : le nom du client et la date promise sont obligatoires.');
+  const id = 'VTE-' + String(S.vteSuivante++).padStart(3, '0');
+  const date = o.date + 'T12:00';
+  S.ventes.push({ id, art: a.id, v: o.v, qte, pu, date, client: o.client || '', datePromise: paye < total ? o.datePromise : null, com: commissionVente(a, qte, pu) });
+  if (paye) {
+    // Argent pas encore remis : le délai de reversement part d'aujourd'hui
+    S.paiements.push({ id: nouvelId(S), vente: id, montant: paye, date: o.remis ? date : MAINTENANT, par: o.v });
+    if (o.remis && o.remis !== o.v) S.reversements.push({ id: nouvelId(S), de: o.v, vers: o.remis, montant: paye, date, confirme: date, ref: 'Reprise' });
+  }
+  const com = etatVente(S, S.ventes[S.ventes.length - 1]).comAcquise;
+  if (o.comReglee && com) S.commissionsPayees.push({ id: nouvelId(S), v: o.v, lot: a.lot, montant: com, par: 'D', date });
+  return id;
+}
+
+// Acceptation de la page de règles
+const aAccepte = (S, p) => S.acceptations.find((a) => a.personne === p && a.version === S.versionRegles);
+function accepter(S, p) {
+  if (!aAccepte(S, p)) S.acceptations.push({ id: nouvelId(S), personne: p, version: S.versionRegles, date: MAINTENANT });
+}
+// Vol : aucun seuil, Désiré décide au cas par cas ce que le vendeur rembourse
+function volsDe(S) {
+  const stock = actifs(S, S.sorties).filter((s) => s.type === 'vol').map((s) => ({ ligne: s, lot: article(S, s.art).lot, chez: s.detenteur, quoi: s.qte + ' × ' + article(S, s.art).nom }));
+  const argent = actifs(S, S.argentPerdu).filter((a) => a.motif === 'vol').map((a) => ({ ligne: a, lot: a.lot, chez: a.personne, quoi: a.montant + ' FCFA' }));
+  return stock.concat(argent).map((x) => Object.assign(x, { id: x.ligne.id, aRembourser: x.ligne.aRembourser ?? null,
+    recu: somme(actifs(S, S.remboursements).filter((r) => r.sortie === x.ligne.id), (r) => r.montant) }));
+}
+function deciderVol(S, o) {
+  const x = volsDe(S).find((v) => v.id === o.id); const m = Number(o.montant);
+  exiger(x && Number.isInteger(m) && m >= x.recu, 'Montant entier, au moins égal à ce qui est déjà reçu.');
+  x.ligne.aRembourser = m;
+}
+function rembourser(S, o) {
+  const x = volsDe(S).find((v) => v.id === o.id); const m = entier(o.montant, 'Montant');
+  exiger(x && x.aRembourser !== null && m <= x.aRembourser - x.recu, 'Montant supérieur à ce qui reste à rembourser.');
+  S.remboursements.push({ id: nouvelId(S), sortie: x.id, lot: x.lot, vers: o.vers || 'D', montant: m });
+}
+function donnerStock(S, o) {
+  const qte = entier(o.qte, 'Quantité');
+  exiger(!caisseVendeur(S, o.vers).bloque, 'Reversement en retard : pas de nouveau stock pour ce vendeur (Désiré peut débloquer).');
+  exiger(qte <= stockDe(S, o.art, o.de), 'Pas assez de stock.');
+  S.stock.push({ id: nouvelId(S), art: o.art, qte, de: o.de, vers: o.vers, date: MAINTENANT });
+}
