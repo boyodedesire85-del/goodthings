@@ -132,6 +132,14 @@ function enFCFA(S, montant, devise) {
   return Math.round(m * t);
 }
 
+// ---------- Associé acheteur : il vend, et il achète lui-même chez un fournisseur ----------
+const estAcheteur = (S, p) => !!(S.personnes.find((x) => x.id === p) || {}).acheteur;
+const acheteurs = (S) => S.personnes.filter((p) => p.acheteur);
+const reinvests = (S) => actifs(S, S.reinvestissements || []);
+const reinvestsValides = (S) => reinvests(S).filter((x) => x.valide);
+// Un acheteur ne touche pas de commission sur ses propres achats : il a une part du bénéfice
+const commissionDe = (S, a, qte, pu, v) => ((S.lots.find((l) => l.id === a.lot) || {}).acheteur === v ? 0 : commissionVente(a, qte, pu));
+
 // Argent détenu par un vendeur, du plus ancien encaissement au plus récent
 function caisseVendeur(S, vid) {
   const lotDe = (idVente) => article(S, S.ventes.find((v) => v.id === idVente).art).lot;
@@ -140,9 +148,13 @@ function caisseVendeur(S, vid) {
     .sort((a, b) => a.date.localeCompare(b.date));
   const retirer = (liste, montant, lot) => {
     for (const x of liste) { if (lot && x.lot !== lot) continue; const pris = Math.min(x.reste, montant); x.reste -= pris; montant -= pris; }
+    // Le lot visé ne suffit pas : le reste sort de l'argent des autres lots, il a bien quitté la caisse
+    if (lot && montant > 0) retirer(liste, montant);
   };
   actifs(S, S.argentPerdu).filter((a) => a.personne === vid).forEach((a) => retirer(lignes, a.montant, a.lot));
   actifs(S, S.retours).filter((r) => r.par === vid).forEach((r) => retirer(lignes, r.rembourse, lotDe(r.vente)));
+  // Gains réinvestis : cet argent devient de l'argent pour acheter, il n'est plus à remettre
+  reinvestsValides(S).filter((x) => x.par === vid).forEach((x) => retirer(lignes, x.deCaisse));
   const rev = actifs(S, S.reversements).filter((r) => r.de === vid);
   const confirme = somme(rev.filter((r) => r.confirme), (r) => r.montant);
   const attente = somme(rev.filter((r) => !r.confirme), (r) => r.montant);
@@ -185,14 +197,16 @@ function commissions(S, vid, lot) {
   return r;
 }
 
-function partage(benefice, apportD, apportA, pctA, reservePct) {
+// M = associé acheteur du lot, s'il y en a un
+function partage(benefice, apportD, apportA, pctA, reservePct, apportM = 0, pctM = 0) {
   if (benefice <= 0) {
-    return { deficit: -benefice, reserve: 0, partA: 0, partD: 0, reserveA: 0, recoitA: apportA, recoitD: apportD + benefice };
+    return { deficit: -benefice, reserve: 0, partA: 0, partD: 0, partM: 0, reserveA: 0, recoitA: apportA, recoitM: apportM, recoitD: apportD + benefice };
   }
   const reserve = Math.round(benefice * reservePct / 100);
   const partA = Math.round((benefice - reserve) * pctA / 100);
-  const partD = benefice - reserve - partA;
-  return { deficit: 0, reserve, partA, partD, reserveA: Math.round(reserve * pctA / 100), recoitA: apportA + partA, recoitD: apportD + partD };
+  const partM = Math.round((benefice - reserve) * pctM / 100);
+  const partD = benefice - reserve - partA - partM;
+  return { deficit: 0, reserve, partA, partD, partM, reserveA: Math.round(reserve * pctA / 100), recoitA: apportA + partA, recoitM: apportM + partM, recoitD: apportD + partD };
 }
 
 function bilanLot(S, id) {
@@ -212,19 +226,48 @@ function bilanLot(S, id) {
   const apA = somme(du(S.apports).filter((a) => a.personne === 'A'), (a) => a.montant);
   const recu = somme(actifs(S, S.stock).filter((m) => arts.includes(m.art) && !m.de), (m) => m.qte);
   const vendu = somme(ventes, (v) => qteNette(S, v));
-  return { lot, cout, encaisse, restes, rembourse, com, perdu, benefice, apD, apA, recu, vendu,
+  const apM = lot.acheteur ? somme(du(S.apports).filter((a) => a.personne === lot.acheteur), (a) => a.montant) : 0;
+  const pctM = lot.acheteur ? lot.pctAcheteur || 0 : 0;
+  // Ce qui a été réinvesti dans un autre achat n'est plus à partager ici
+  const reinvesti = somme(reinvestsValides(S).filter((x) => x.lot === id), (x) => x.montant);
+  return { lot, cout, encaisse, restes, rembourse, com, perdu, benefice, apD, apA, apM, pctM, reinvesti, recu, vendu,
     ecoule: recu ? Math.round(100 * vendu / recu) : 0,
     miseRecuperee: cout ? Math.min(100, Math.round(100 * encaisse / cout)) : 0,
-    partage: partage(benefice, apD, apA, lot.pctAssocie, lot.reservePct) };
+    partage: partage(benefice - reinvesti, apD, apA, lot.pctAssocie, lot.reservePct, apM, pctM) };
+}
+
+// Bénéfice d'un lot encore libre pour un nouveau réinvestissement (demandes en attente comptées)
+const gainsLibres = (S, lot) => bilanLot(S, lot).benefice - somme(reinvests(S).filter((x) => x.lot === lot && !x.refuse), (x) => x.montant);
+// Argent qu'un acheteur détient pour acheter : celui qu'on lui a confié, et les gains réinvestis
+const fondsAchat = (S, p) => solde(S, p) - caisseVendeur(S, p).detenu;
+function confieRestant(S, p) {
+  return somme(actifs(S, S.reversements).filter((x) => x.vers === p && x.confirme), (x) => x.montant)
+    - somme(actifs(S, S.apports).filter((a) => a.origine === 'confie' && a.par === p), (a) => a.montant)
+    - somme(reinvestsValides(S).filter((x) => x.par === p), (x) => x.deConfie);
+}
+const resteReinvest = (S, x) => x.montant - somme(actifs(S, S.apports).filter((a) => a.origine === x.id), (a) => a.montant);
+// Ce qu'un acheteur voit de ses propres achats : coût, ventes, bénéfice, sa part, qui détient quoi
+function suiviAchats(S, p) {
+  return actifs(S, S.lots).filter((l) => l.acheteur === p).map((l) => {
+    const b = bilanLot(S, l.id);
+    const stock = [];
+    actifs(S, S.articles).filter((a) => a.lot === l.id).forEach((a) => S.personnes.forEach((x) => {
+      const qte = stockDe(S, a.id, x.id);
+      if (qte > 0) stock.push({ art: a.id, personne: x.id, qte });
+    }));
+    return { lot: l.id, date: l.date, fournisseur: l.fournisseur, cout: b.cout, encaisse: b.encaisse, com: b.com, benefice: b.benefice,
+      reinvesti: b.reinvesti, libre: Math.max(0, gainsLibres(S, l.id)), pct: b.pctM, mise: b.apM, part: b.partage.partM, stock };
+  });
 }
 
 function controles(S) {
   const vendeurs = S.personnes.filter((p) => p.role === 'vendeur');
   const ventes = ventesActives(S);
   const t = (l) => somme(actifs(S, l), (x) => x.montant);
-  const entre = t(S.apports) + t(S.paiements) + t(S.remboursements);
+  // Une mise sans détenteur dit seulement à qui revient l'argent : il est déjà compté ailleurs
+  const entre = t(S.apports.filter((a) => a.detenteur)) + t(S.paiements) + t(S.remboursements);
   const sorti = t(S.depenses) + t(S.commissionsPayees) + t(S.argentPerdu) + somme(actifs(S, S.retours), (r) => r.rembourse)
-    + solde(S, 'D') + solde(S, 'A') + somme(vendeurs, (p) => caisseVendeur(S, p.id).detenu);
+    + solde(S, 'D') + solde(S, 'A') + somme(vendeurs, (p) => solde(S, p.id));
   const recu = somme(actifs(S, S.stock).filter((m) => !m.de), (m) => m.qte);
   const marchandise = somme(ventes, (v) => qteNette(S, v)) + somme(actifs(S, S.sorties), (s) => s.qte)
     + somme(S.articles, (a) => somme(S.personnes, (p) => stockDe(S, a.id, p.id)));
@@ -234,7 +277,8 @@ function controles(S) {
     + somme(ventes, (v) => etatVente(S, v).reste + etatVente(S, v).perdu)
     + somme(actifs(S, S.argentPerdu).filter((a) => vendeurs.some((p) => p.id === a.personne)), (a) => a.montant)
     + somme(actifs(S, S.paiements).filter((x) => !vendeurs.some((p) => p.id === x.par)), (x) => x.montant)
-    - somme(actifs(S, S.retours).filter((r) => !vendeurs.some((p) => p.id === r.par)), (r) => r.rembourse);
+    - somme(actifs(S, S.retours).filter((r) => !vendeurs.some((p) => p.id === r.par)), (r) => r.rembourse)
+    + somme(reinvestsValides(S), (x) => x.deCaisse);
   return [
     { nom: 'Argent', a: entre, b: sorti },
     { nom: 'Marchandise', a: recu, b: marchandise },
@@ -253,7 +297,7 @@ function vendre(S, o) {
   exiger(Number.isInteger(paye) && paye >= 0 && paye <= total, 'Montant payé entre 0 et ' + total + '.');
   if (paye < total) exiger(o.client && o.datePromise, 'Crédit : le nom du client et la date promise sont obligatoires.');
   const id = 'VTE-' + String(S.vteSuivante++).padStart(3, '0');
-  S.ventes.push({ id, art: a.id, v: o.v, qte, pu, date: MAINTENANT, client: o.client || '', datePromise: paye < total ? o.datePromise : null, com: commissionVente(a, qte, pu) });
+  S.ventes.push({ id, art: a.id, v: o.v, qte, pu, date: MAINTENANT, client: o.client || '', datePromise: paye < total ? o.datePromise : null, com: commissionDe(S, a, qte, pu, o.v) });
   if (paye) S.paiements.push({ id: nouvelId(S), vente: id, montant: paye, date: MAINTENANT, par: o.v });
   return id;
 }
@@ -304,13 +348,13 @@ function retourClient(S, o) {
 function rendreStock(S, o) {
   const qte = entier(o.qte, 'Quantité');
   exiger(qte <= stockDe(S, o.art, o.de), 'Ce vendeur n’en a pas autant.');
-  S.stock.push({ id: nouvelId(S), art: o.art, qte, de: o.de, vers: 'A', date: MAINTENANT });
+  S.stock.push({ id: nouvelId(S), art: o.art, qte, de: o.de, vers: o.vers || 'A', date: MAINTENANT });
 }
 const peutValider = (qui, concerne) => qui === 'D' || (qui === 'A' && concerne !== 'A');
 
 // Argent qu'une personne doit avoir en main aujourd'hui (remises déjà déclarées retirées)
 function enMain(S, p) {
-  if (S.personnes.find((x) => x.id === p).role === 'vendeur') return caisseVendeur(S, p).aDeclarer;
+  if (S.personnes.find((x) => x.id === p).role === 'vendeur') return caisseVendeur(S, p).aDeclarer + fondsAchat(S, p);
   return solde(S, p) - somme(actifs(S, S.reversements).filter((r) => r.de === p && !r.confirme), (r) => r.montant);
 }
 function remettreADesire(S, o) {
@@ -366,7 +410,7 @@ function saisies(S) {
   const art = (id) => article(S, id).nom;
   const aug = (a, b) => (a === 'A' || b === 'A' ? 'A' : null);
   const l = [];
-  const ajoute = (liste, type, concerne, texte) => actifs(S, liste).forEach((x) => l.push({ id: x.id, type, concerne: concerne(x), texte: texte(x), date: x.date || '' }));
+  const ajoute = (liste, type, concerne, texte) => actifs(S, liste).filter((x) => !x.achatDe).forEach((x) => l.push({ id: x.id, type, concerne: concerne(x), texte: texte(x), date: x.date || '' }));
   ajoute(S.ventes, 'vente', (v) => v.v, (v) => 'Vente ' + v.id + ' · ' + v.qte + ' × ' + art(v.art) + ' à ' + f(v.pu) + ' · ' + nom(S, v.v));
   ajoute(S.paiements.filter((p) => (S.ventes.find((v) => v.id === p.vente) || {}).datePromise), 'paiement', (p) => p.par, (p) => 'Encaissement ' + f(p.montant) + ' · ' + p.vente);
   ajoute(S.reversements, 'remise', (r) => aug(r.de, r.vers) || r.de, (r) => 'Remise ' + f(r.montant) + ' · ' + nom(S, r.de) + ' → ' + nom(S, r.vers));
@@ -377,13 +421,16 @@ function saisies(S) {
   ajoute(S.stock, 'stock', (m) => aug(m.de, m.vers) || m.vers, (m) => (m.de ? 'Stock ' + nom(S, m.de) + ' → ' + nom(S, m.vers) : 'Réception') + ' · ' + m.qte + ' × ' + art(m.art));
   ajoute(S.commissionsPayees, 'commission', (c) => c.v, (c) => 'Commission payée ' + f(c.montant) + ' · ' + nom(S, c.v));
   // Argent mis et lots : seul Désiré les annule
-  ajoute(S.apports, 'apport', () => 'A', (a) => 'Apport ' + f(a.montant) + ' · ' + nom(S, a.personne) + ' · ' + a.lot);
+  ajoute(S.apports, 'apport', () => 'A', (a) => 'Apport ' + f(a.montant) + ' · ' + nom(S, a.personne) + ' · ' + (a.lot || 'argent à placer'));
   ajoute(S.lots.filter((x) => lotVide(S, x.id)), 'lot', () => 'A', (x) => 'Lot ' + x.id + ' (rien reçu ni dépensé)');
+  ajoute(S.lots.filter((x) => x.acheteur), 'achat', () => 'A', (x) => 'Achat ' + x.id + ' en entier · ' + nom(S, x.acheteur));
+  ajoute(reinvests(S).filter((x) => x.valide), 'reinvest', () => 'A', (x) => 'Réinvestissement ' + f(x.montant) + ' · ' + x.lot);
   return l.sort((a, b) => b.date.localeCompare(a.date));
 }
 function coherent(S) {
   return S.articles.every((a) => S.personnes.every((p) => stockDe(S, a.id, p.id) >= 0))
-    && S.personnes.filter((p) => p.role === 'vendeur').every((p) => { const c = caisseVendeur(S, p.id); return c.detenu >= 0 && c.detenu >= c.attente; })
+    && S.personnes.filter((p) => p.role === 'vendeur').every((p) => { const c = caisseVendeur(S, p.id); return c.detenu >= 0 && c.detenu >= c.attente && fondsAchat(S, p.id) >= 0 && confieRestant(S, p.id) >= 0; })
+    && actifs(S, S.apports).every((a) => !a.origine || a.origine === 'confie' || a.origine === 'poche' || reinvestsValides(S).some((x) => x.id === a.origine))
     && ventesActives(S).every((v) => qteNette(S, v) >= 0 && etatVente(S, v).paye >= 0 && etatVente(S, v).reste >= 0)
     && controles(S).every((c) => c.a === c.b);
 }
@@ -395,6 +442,8 @@ function annuler(S, o) {
   exiger(!actifs(S, S.remboursements).some((r) => r.sortie === x.id), 'Un remboursement est lié à cette saisie : annulation impossible.');
   const lignes = [x.id];
   if (x.type === 'vente') [S.paiements, S.retours, S.creancesPerdues].forEach((l) => actifs(S, l).filter((y) => y.vente === x.id).forEach((y) => lignes.push(y.id)));
+  if (x.type === 'achat') actifs(S, S.stock.concat(S.depenses, S.apports)).filter((y) => y.achatDe === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
+  if (x.type === 'achat') exiger(!ventesActives(S).some((v) => article(S, v.art).lot === x.id), 'Des articles de cet achat sont déjà vendus : annulez d’abord ces ventes.');
   if (x.type === 'lot') actifs(S, S.apports).filter((a) => a.lot === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
   const avant = S.annulations.length;
   lignes.forEach((ligne) => S.annulations.push({ id: nouvelId(S), ligne, motif: o.motif, par: o.par, date: MAINTENANT, texte: ligne === x.id ? x.texte : '' }));
@@ -412,9 +461,79 @@ function ajouterArticle(S, o) {
   const qte = Number(o.qte || 0);
   exiger(Number.isInteger(qte) && qte >= 0, 'Quantité reçue incorrecte.');
   const id = 'ART-' + String(S.articles.length + 1).padStart(3, '0');
-  S.articles.push({ id, lot: o.lot, nom: o.article, achat: prixAchat(o.achat), prix, min, comType: o.comType, com });
-  if (qte) S.stock.push({ id: nouvelId(S), art: id, qte, de: null, vers: 'A', date: MAINTENANT });
+  S.articles.push({ id, lot: o.lot, nom: o.article, achat: prixAchat(o.achat), prix, min, comType: o.comType, com, ...o.fiche });
+  if (qte) S.stock.push({ id: nouvelId(S), art: id, qte, de: null, vers: o.vers || 'A', date: MAINTENANT, ...(o.achatDe ? { achatDe: o.achatDe } : {}) });
   return id;
+}
+
+const GAMMES = ['Eau de parfum', 'Eau de toilette', 'Eau de Cologne', 'Extrait de parfum', 'Brume', 'Huile parfumée', 'Déodorant', 'Coffret', 'Autre'];
+
+const nomParfum = (x) => [x.gamme, x.marque, x.modele, x.ml ? x.ml + ' ml' : ''].filter(Boolean).join(' ');
+
+// Argent confié pour acheter. Désiré peut envoyer de l'argent neuf : il est alors noté comme entrant
+function confier(S, o) {
+  const m = entier(o.montant, 'Montant');
+  const preuve = preuveRemise(o);
+  const dispo = Math.max(0, enMain(S, o.de));
+  if (o.de === 'D' && m > dispo) S.apports.push({ id: nouvelId(S), lot: null, personne: 'D', detenteur: 'D', montant: m - dispo, date: MAINTENANT });
+  else exiger(m <= dispo, 'Seulement ' + dispo + ' FCFA de l’affaire notés chez vous.');
+  S.reversements.push({ id: nouvelId(S), de: o.de, vers: o.vers, montant: m, date: MAINTENANT, confirme: null, pourAchat: true, ...preuve });
+}
+
+// Un achat chez un fournisseur : un nouveau lot, ses articles reçus chez l'acheteur, sa dépense et sa mise
+function acheter(S, o) {
+  exiger(o.ref, 'Le reçu est obligatoire (numéro ou petite note).');
+  exiger(o.lignes && o.lignes.length, 'Ajoutez au moins un article.');
+  const frais = Number(o.frais || 0);
+  exiger(Number.isInteger(frais) && frais >= 0, 'Frais : nombre entier attendu.');
+  const total = somme(o.lignes, (x) => entier(x.qte, 'Quantité') * entier(x.achat, 'Prix d’achat')) + frais;
+  const reinvest = reinvestsValides(S).find((x) => x.id === o.source && x.par === o.par);
+  if (reinvest) exiger(total <= resteReinvest(S, reinvest), 'Il ne reste que ' + resteReinvest(S, reinvest) + ' FCFA de gains validés.');
+  else if (o.source !== 'poche') {
+    exiger(o.source === 'D' || o.source === 'A', 'Dites d’où vient l’argent.');
+    exiger(total <= confieRestant(S, o.par), 'Argent confié disponible : ' + confieRestant(S, o.par) + ' FCFA. Confirmez d’abord ce que vous avez reçu.');
+  }
+  const id = 'LOT-' + String(S.lots.length + 1).padStart(3, '0');
+  const personne = S.personnes.find((p) => p.id === o.par);
+  S.lots.push({ id, date: MAINTENANT.slice(0, 10), reservePct: S.reglages.reservePct, pctAssocie: 0, accesAssocie: true,
+    acheteur: o.par, pctAcheteur: personne.pct || 0, fournisseur: o.fournisseur || '' });
+  for (const x of o.lignes) {
+    ajouterArticle(S, { lot: id, article: x.article, achat: x.achat, prix: x.prix, min: x.min, com: x.com, comType: 'fixe', qte: x.qte,
+      vers: o.par, achatDe: id, fiche: { gamme: x.gamme, marque: x.marque, ml: x.ml } });
+  }
+  S.depenses.push({ id: nouvelId(S), date: MAINTENANT, lot: id, poste: 'Achat', montant: total, par: o.par, ref: o.ref, photo: o.photo || '', achatDe: id });
+  const mise = (p, montant, extra) => montant > 0 && S.apports.push({ id: nouvelId(S), date: MAINTENANT, lot: id, personne: p, detenteur: null, montant, par: o.par, achatDe: id, ...extra });
+  if (reinvest) {
+    // Les gains appartiennent à chacun selon ses parts dans le lot d'origine
+    const source = S.lots.find((l) => l.id === reinvest.lot);
+    const a = Math.round(total * source.pctAssocie / 100), m = Math.round(total * (source.pctAcheteur || 0) / 100);
+    mise('A', a, { origine: reinvest.id }); mise(o.par, m, { origine: reinvest.id }); mise('D', total - a - m, { origine: reinvest.id });
+  } else if (o.source === 'poche') {
+    mise(o.par, total, { detenteur: o.par, origine: 'poche' });
+  } else {
+    mise(o.source, total, { origine: 'confie' });
+  }
+  return { id, total };
+}
+
+// Réinvestir des gains : l'acheteur demande, Désiré seul valide
+function demanderReinvest(S, o) {
+  const m = entier(o.montant, 'Montant');
+  const lot = S.lots.find((l) => l.id === o.lot);
+  exiger(lot && lot.acheteur === o.par, 'Choisissez un de vos lots.');
+  const libre = Math.max(0, gainsLibres(S, o.lot));
+  exiger(m <= libre, 'Gains déjà encaissés et libres sur ce lot : ' + libre + ' FCFA.');
+  S.reinvestissements = S.reinvestissements || [];
+  S.reinvestissements.push({ id: nouvelId(S), date: MAINTENANT, par: o.par, lot: o.lot, montant: m, valide: null, refuse: null });
+}
+function deciderReinvest(S, o) {
+  const x = reinvests(S).find((y) => y.id === o.id);
+  exiger(x && !x.valide && !x.refuse, 'Demande introuvable ou déjà décidée.');
+  if (!o.accord) { x.refuse = MAINTENANT; return; }
+  exiger(x.montant <= bilanLot(S, x.lot).benefice - bilanLot(S, x.lot).reinvesti, 'Les gains de ce lot ne suffisent plus.');
+  const caisse = Math.max(0, caisseVendeur(S, x.par).aDeclarer), confie = Math.max(0, confieRestant(S, x.par));
+  exiger(x.montant <= caisse + confie, 'Il n’a que ' + (caisse + confie) + ' FCFA en main : faites-lui d’abord remettre cet argent.');
+  x.deCaisse = Math.min(x.montant, caisse); x.deConfie = x.montant - x.deCaisse; x.valide = MAINTENANT;
 }
 function reprendreLot(S, o) {
   const d = Number(o.depD || 0), a = Number(o.depA || 0);
@@ -438,7 +557,7 @@ function venteAncienne(S, o) {
   if (paye < total) exiger(o.client && o.datePromise, 'Crédit : le nom du client et la date promise sont obligatoires.');
   const id = 'VTE-' + String(S.vteSuivante++).padStart(3, '0');
   const date = o.date + 'T12:00';
-  S.ventes.push({ id, art: a.id, v: o.v, qte, pu, date, client: o.client || '', datePromise: paye < total ? o.datePromise : null, com: commissionVente(a, qte, pu) });
+  S.ventes.push({ id, art: a.id, v: o.v, qte, pu, date, client: o.client || '', datePromise: paye < total ? o.datePromise : null, com: commissionDe(S, a, qte, pu, o.v) });
   if (paye) {
     // Argent pas encore remis : le délai de reversement part d'aujourd'hui
     S.paiements.push({ id: nouvelId(S), vente: id, montant: paye, date: o.remis ? date : MAINTENANT, par: o.v });
@@ -473,7 +592,8 @@ function rembourser(S, o) {
 }
 function donnerStock(S, o) {
   const qte = entier(o.qte, 'Quantité');
-  exiger(!caisseVendeur(S, o.vers).bloque, 'Reversement en retard : pas de nouveau stock pour ce vendeur (Désiré peut débloquer).');
+  const destinataire = S.personnes.find((x) => x.id === o.vers);
+  if (destinataire.role === 'vendeur') exiger(!caisseVendeur(S, o.vers).bloque, 'Reversement en retard : pas de nouveau stock pour ce vendeur (Désiré peut débloquer).');
   exiger(qte <= stockDe(S, o.art, o.de), 'Pas assez de stock.');
   S.stock.push({ id: nouvelId(S), art: o.art, qte, de: o.de, vers: o.vers, date: MAINTENANT });
 }
