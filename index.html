@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Good Things</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icone-192.png">
@@ -124,12 +124,35 @@ th{color:var(--mut);font-weight:500;font-size:12px}
 td,th{padding:8px 3px;border-bottom:1px solid var(--line);text-align:right}
 td:first-child,th:first-child{text-align:left}
 @media (prefers-reduced-motion:reduce){button:active{transform:none}}
+
+/* ---------- Tous les appareils ---------- */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+/* Sous 16 px, l'iPhone zoome sur le champ touché et reste zoomé */
+input,select,header select,.demo select,input[type=file]{font-size:16px}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:49px}
+body{overflow-wrap:break-word}
+main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
+.card{overflow-x:auto}
+#msg{top:calc(12px + env(safe-area-inset-top));cursor:pointer}
+.grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));column-gap:14px;align-items:start}
+.grille>*{min-width:0}
+/* Clavier ouvert : le menu du bas ne cache plus les champs */
+@media (pointer:coarse){body:has(input:not([type=checkbox],[type=radio],[type=file]):focus) nav{display:none}}
+@media (max-width:360px){main{padding-left:10px;padding-right:10px}.logo{width:160px}.hero .val{font-size:30px}.tuiles{grid-template-columns:1fr}.actions{flex-wrap:wrap}nav button i{padding:4px 10px}table{font-size:11.5px}td,th{padding:7px 1px}.card{padding:13px}}
+@media (min-width:700px){body{font-size:16px}main,header>div,.demo div{max-width:760px}.tuiles{grid-template-columns:repeat(3,1fr)}}
+@media (min-width:1100px){main,header>div,.demo div{max-width:980px}}
 .barre{background:var(--noir);color:#B9B9BE;font-size:12px;border-bottom:1px solid #2A2A2D}
-.barre div{max-width:480px;margin:0 auto;padding:6px 14px;display:flex;align-items:center;gap:8px}
+.barre div{max-width:480px;margin:0 auto;padding:6px 14px;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+.barre{padding-top:env(safe-area-inset-top)}
 .barre span{flex:1}
 .barre button{background:#1F1F22;font-size:12px;padding:5px 10px;border-radius:999px;font-weight:500}
 body.attente main{opacity:.55;pointer-events:none}
 #connexion main{padding-top:20px}
+#connexion header{padding-top:env(safe-area-inset-top)}
+#hors{padding-top:calc(20px + env(safe-area-inset-top))}
+#hors button{width:100%}
+@media (min-width:700px){.barre div{max-width:760px}#connexion main,#connexion header>div{max-width:480px}}
+@media (min-width:1100px){.barre div{max-width:980px}}
 </style>
 </head>
 <body>
@@ -138,10 +161,12 @@ body.attente main{opacity:.55;pointer-events:none}
 <main><form class="card" id="formConnexion">
 <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
 <label>Mot de passe<input name="motdepasse" type="password" autocomplete="current-password" required></label>
+<label><input type="checkbox" id="voirMdp"> Afficher le mot de passe</label>
 <button>Se connecter</button></form></main>
 </div>
+<main id="hors" hidden><div class="card"><b>Pas de connexion internet.</b><p class="mut">Vous restez connecté. Réessayez quand le réseau revient.</p><button type="button" id="reessayer">Réessayer</button></div></main>
 <div id="appli" hidden>
-<div class="barre"><div><span id="essai"></span><button type="button" id="exporter" hidden>Exporter</button><button type="button" id="sortir">Se déconnecter</button></div></div>
+<div class="barre"><div><span id="essai"></span><button type="button" id="actualiser">Actualiser</button><button type="button" id="exporter" hidden>Exporter</button><button type="button" id="sortir">Se déconnecter</button></div></div>
 <header><div><div class="marque"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2066 400" class="logo" role="img" aria-label="Good Things"><g transform="translate(80.0,85.0) scale(0.4340)"><path d="M222,0 H870 A222,222 0 0 1 870,444 H740 V332 H870 A110,110 0 0 0 870,112 H222 A110,110 0 0 0 222,332 H481 V277 H352 V167 H740 V277 H611 V530 H481 V444 H222 A222,222 0 0 1 222,0 Z" fill="#FFFFFF"/><path d="M352,167 H740 V277 H611 V530 H481 V277 H352 Z" fill="#FF5A1F"/></g><g transform="translate(633.9,287.0) scale(1.2000)"><g fill="none" stroke="#FFFFFF" color="#FFFFFF" stroke-width="22"><g transform="translate(0,0)"><path d="M118.2,-113.7 A61.5,61.5 0 1 0 134.0,-72.5 H78.5"/></g><g transform="translate(163,0)"><circle cx="50" cy="-50" r="39"/></g><g transform="translate(281,0)"><circle cx="50" cy="-50" r="39"/></g><g transform="translate(399,0)"><circle cx="50" cy="-50" r="39"/><path d="M89,0 V-145"/></g><g transform="translate(565,0)"><path d="M0,-134 H112 M56,-134 V0"/></g><g transform="translate(685,0)"><path d="M11,0 V-145 M11,-55 A34,34 0 0 1 79,-55 V0"/></g><g transform="translate(793,0)"><path d="M11,0 V-100"/><circle cx="11" cy="-130" r="14" fill="currentColor" stroke="none"/></g><g transform="translate(833,0)"><path d="M11,0 V-100 M11,-55 A34,34 0 0 1 79,-55 V0"/></g><g transform="translate(941,0)"><circle cx="50" cy="-50" r="39"/><path d="M89,-100 V6 A37,37 0 0 1 20,24"/></g><g transform="translate(1059,0)"><path d="M58,-79 C52,-87 43,-89 34,-89 C20,-89 11,-82 11,-71 C11,-48 59,-55 59,-29 C59,-17 48,-11 34,-11 C22,-11 13,-15 7,-23"/></g></g></g></svg><select id="devise" aria-label="Devise affichée"><option value="XOF">FCFA</option><option value="EUR">€</option><option value="USD">$</option></select></div><p id="bonjour"></p><h1 id="titre"></h1></div></header>
 <main id="app"></main>
 <nav id="nav"></nav>
@@ -173,7 +198,13 @@ const opts = (l) => l.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</opti
 const champ = (lab, name, type, extra) => `<label>${lab}<input name="${name}" type="${type || 'text'}" ${extra || ''}></label>`;
 const nombre = (lab, name, extra) => champ(lab, name, 'number', 'min="0" step="1" inputmode="numeric" ' + (extra || ''));
 const choix = (lab, name, l) => `<label>${lab}<select name="${name}">${opts(l)}</select></label>`;
-const form = (action, h, bouton) => `<form class="card" data-f="${action}">${h}<button>${bouton}</button></form>`;
+// Un formulaire sans rien à choisir est remplacé par une explication
+const VIDE = { lot: 'Aucun lot pour le moment.', art: 'Aucun article disponible pour le moment.', quoi: 'Personne n’a de stock pour le moment.', id: 'Aucune saisie à corriger.' };
+const form = (action, h, bouton) => {
+  const v = h.match(/<select name="(\w+)"><\/select>/);
+  return v ? card(`<span class="mut">${VIDE[v[1]] || 'Rien à choisir pour le moment.'}</span>`) : `<form class="card" data-f="${action}">${h}<button>${bouton}</button></form>`;
+};
+const grille = (h) => `<div class="grille">${h}</div>`;
 const bouton = (action, arg, texte) => `<button class="sec" data-a="${action}" data-x="${esc(arg)}">${texte}</button>`;
 const role = () => (moi === 'A' && mode === 'supervision' ? 'financeur' : S.personnes.find((p) => p.id === moi).role);
 const vendeurs = () => S.personnes.filter((p) => p.role === 'vendeur');
@@ -225,13 +256,13 @@ function alerteCaisse(c) {
 function listeCredits(ventes, peutEncaisser) {
   const l = ventes.filter((v) => { const e = etatVente(S, v); return e.reste + e.perdu > 0; });
   if (!l.length) return card('Aucun crédit en cours.');
-  return l.map((v) => {
+  return grille(l.map((v) => {
     const e = etatVente(S, v);
     const etat = e.perdu ? puce('passé en perte', 'bad') : e.retard ? puce(`en retard de ${e.retard} j`, 'bad') : puce(`promis le ${v.datePromise}`);
     return card(ligne(esc(v.client), `${e.qte} × ${article(S, v.art).nom} · ${nom(S, v.v)}`, F(e.reste + e.perdu)) +
       `<div class="puces">${etat}${puce(v.id)}</div>` +
       (peutEncaisser ? `<form class="enligne" data-f="encaisser"><input type="hidden" name="vente" value="${v.id}">${nombre('Montant reçu', 'montant')}<button>Encaisser</button></form>` : ''));
-  }).join('');
+  }).join(''));
 }
 
 const VUES = {
@@ -259,7 +290,7 @@ const VUES = {
       return form('vendre', tuiles(moi) + compteur('Quantité', 'qte') +
         nombre('Vendu à combien, par article ? (F)', 'pu', `required placeholder="${invitePrix(l[0])}"`) +
         '<label><input type="checkbox" name="credit"> Vente à crédit</label>' +
-        '<div id="credit" hidden>' + nombre('Payé maintenant (F)', 'paye', 'value="0"') + champ('Client', 'client') + champ('Date promise', 'datePromise', 'date', 'min="${MAINTENANT.slice(0, 10)}"') + '</div>', 'Enregistrer la vente') +
+        '<div id="credit" hidden>' + nombre('Payé maintenant (F)', 'paye', 'value="0"') + champ('Client', 'client') + champ('Date promise', 'datePromise', 'date', `min="${MAINTENANT.slice(0, 10)}"`) + '</div>', 'Enregistrer la vente') +
         '<div id="apercu" class="card"></div>' + formRetour();
     },
     credits() { return listeCredits(ventesActives(S).filter((v) => v.v === moi), true); },
@@ -278,13 +309,13 @@ const VUES = {
   },
   associe: {
     accueil() {
-      return carteRegles() + lotsActifs().map((l) => {
+      return carteRegles() + (lotsActifs().length ? grille(lotsActifs().map((l) => {
         const b = bilanLot(S, l.id);
         return card(`<b>${l.id}</b> ${puce(l.date)}<div class="mut">Bénéfice à ce jour</div><div class="big ${b.benefice < 0 ? 'bad' : 'ok'}">${F(b.benefice)}</div>` +
           jauge(`Vendus ${b.vendu} sur ${b.recu}`, b.ecoule) + jauge('Mise récupérée', b.miseRecuperee) +
           row('Coût du lot', F(b.cout)) + row('Encaissé', F(b.encaisse)) + row('Restes à payer', F(b.restes)) +
           row('Ma mise', F(b.apA)) + row('Ma part du bénéfice', l.pctAssocie + ' %'));
-      }).join('');
+      }).join('')) : card('Aucun lot pour le moment.'));
     },
     vendre() {
       const c = commissions(S, moi);
@@ -371,7 +402,7 @@ const VUES = {
         }
         return card(h);
       }).join('');
-      return liste + '<h2>Argent des lots</h2>' + blocArgent() + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Apport de Désiré', 'apD') + montantDevise('Apport d’Augustin (vide = aucun)', 'apA') +
+      return (liste ? grille(liste) : card('Aucun lot pour le moment. Commencez plus bas par « Reprendre une commande déjà lancée » ou « Nouveau lot ».')) + '<h2>Argent des lots</h2>' + blocArgent() + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Apport de Désiré', 'apD') + montantDevise('Apport d’Augustin (vide = aucun)', 'apA') +
         (moi === 'D' ? nombre('Part d’Augustin dans le bénéfice (%)', 'pct', 'value="0" max="100"') + nombre('Réserve (%)', 'res', `value="${S.reglages.reservePct}" max="100"`) : '<div class="mut">La part de chacun et la réserve sont fixées par Désiré.</div>') +
         champ('Article', 'article') + nombre('Prix d’achat d’un article (F, jamais vu des vendeurs)', 'achat') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
         choix('Commission', 'comType', [['pct', 'Pourcentage du prix vendu'], ['fixe', 'Montant fixe par article']]) + nombre('Commission (% ou F)', 'com'), 'Créer le lot') + '</details>';
@@ -390,7 +421,7 @@ const VUES = {
         row('Dépenses payées', F(depenses)) + row('Mise dans les lots', F(mise)) + row('Commission sur ses ventes', F(commissions(S, 'A').acquise)) +
         (commissions(S, 'A').due > 0 && peutValider(moi, 'A') ? `<form data-f="payercom"><input type="hidden" name="v" value="A">${row('Commission à payer', F(commissions(S, 'A').due))}<button>Enregistrer le paiement (par moi)</button></form>` : '') +
         tableStock('A'));
-      return associe + '<h2>Vendeurs</h2>' + vendeurs().map((p) => {
+      return associe + '<h2>Vendeurs</h2>' + grille(vendeurs().map((p) => {
         const v = ventesActives(S).filter((x) => x.v === p.id);
         const depuis = (n) => v.filter((x) => jours(x.date) <= n);
         const marge = (l) => somme(l, (x) => etatVente(S, x).total);
@@ -400,7 +431,7 @@ const VUES = {
           row('Restes à payer', F(somme(v, (x) => etatVente(S, x).reste))) + row('Commission acquise', F(c.acquise)) + row('Retenues', F(c.retenue)) +
           (c.due > 0 ? `<form data-f="payercom"><input type="hidden" name="v" value="${p.id}">${row('Commission à payer', F(c.due))}<button>Enregistrer le paiement (par moi)</button></form>` : row('Commission à payer', F(c.due))) +
           '<h2>Stock</h2>' + tableStock(p.id));
-      }).join('') + '<div class="mut">Marge par vendeur et délai moyen de reversement : à ajouter avec le suivi.</div>';
+      }).join('')) + '<div class="mut">Marge par vendeur et délai moyen de reversement : à ajouter avec le suivi.</div>';
     },
     regles() {
       const r = S.reglages;
@@ -514,7 +545,7 @@ function aConfirmer(vers) {
 function dire(texte, erreur) {
   const m = $('#msg'); if (!texte) return;
   m.textContent = texte; m.style.background = erreur ? 'var(--bad)' : 'var(--ok)'; m.style.display = 'block';
-  clearTimeout(dire.t); dire.t = setTimeout(() => { m.style.display = 'none'; }, 3500);
+  clearTimeout(dire.t); dire.t = setTimeout(() => { m.style.display = 'none'; }, erreur ? 7000 : 3500);
 }
 function apercu() {
   const f = $('form[data-f=vendre]'); if (!f) return;
@@ -541,13 +572,20 @@ function rendre() {
 
 // ---------- Connexion et échanges avec le serveur ----------
 const CLE = 'gt-session';
-let session = null, occupe = false;
+let session = null, occupe = false, generation = 0;
 try { session = JSON.parse(localStorage.getItem(CLE)); } catch (e) { session = null; }
 const garder = (s) => { session = s; try { s ? localStorage.setItem(CLE, JSON.stringify(s)) : localStorage.removeItem(CLE); } catch (e) { /* navigation privée */ } };
 
 async function jetons(type, corps) {
-  const r = await fetch(`${CONFIG.url}/auth/v1/token?grant_type=${type}`, { method: 'POST', headers: { apikey: CONFIG.cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
-  if (!r.ok) throw new Error(type === 'password' ? 'E-mail ou mot de passe incorrect.' : 'Reconnectez-vous.');
+  let r;
+  try {
+    r = await fetch(`${CONFIG.url}/auth/v1/token?grant_type=${type}`, { method: 'POST', headers: { apikey: CONFIG.cle, 'Content-Type': 'application/json' }, body: JSON.stringify(corps) });
+  } catch (e) { throw sansReponse(); }
+  if (r.status >= 500 || r.status === 429) throw sansReponse();
+  if (!r.ok) {
+    if (type === 'password') throw new Error('E-mail ou mot de passe incorrect.');
+    sortirDuCompte(); throw new Error('Reconnectez-vous.');
+  }
   const j = await r.json();
   garder({ acces: j.access_token, renouvellement: j.refresh_token });
 }
@@ -556,6 +594,7 @@ async function jetons(type, corps) {
 const sansReponse = (action) => Object.assign(new Error(action ? 'Connexion coupée : on ne sait pas si c’est parti. Réappuyez, rien ne sera compté deux fois.' : 'Pas de connexion internet.'), { inconnu: true });
 
 async function appeler(action, donnees, cle, dejaRenouvele) {
+  const compte = generation;
   let r;
   try {
     r = await fetch(`${CONFIG.url}/functions/v1/api`, { method: 'POST', headers: { apikey: CONFIG.cle, Authorization: 'Bearer ' + session.acces, 'Content-Type': 'application/json' }, body: JSON.stringify({ action, donnees, cle }) });
@@ -565,6 +604,8 @@ async function appeler(action, donnees, cle, dejaRenouvele) {
     return appeler(action, donnees, cle, true);
   }
   const j = await r.json().catch(() => ({}));
+  // Réponse arrivée après une déconnexion : elle ne concerne plus la personne à l’écran
+  if (compte !== generation) throw new Error('');
   if (r.status === 401 || r.status === 403) { sortirDuCompte(); throw new Error(j.erreur || 'Reconnectez-vous.'); }
   if (r.status >= 500) throw sansReponse(action);
   if (!r.ok) throw new Error(j.erreur || 'Le serveur ne répond pas : réessayez.');
@@ -573,14 +614,17 @@ async function appeler(action, donnees, cle, dejaRenouvele) {
 }
 
 function entrer() {
-  $('#connexion').hidden = true; $('#appli').hidden = false;
+  if (document.activeElement) document.activeElement.blur();
+  $('#connexion').hidden = true; $('#hors').hidden = true; $('#appli').hidden = false;
+  history.replaceState({ ecran, mode }, '');
+  scrollTo(0, 0);
   $('#essai').textContent = S.essai ? 'Essai · données inventées' : '';
   $('#exporter').hidden = !(moi === 'D' || moi === 'A');
   rendre();
 }
 function sortirDuCompte() {
-  garder(null); S = null; moi = null; ecran = 'accueil'; mode = 'taches';
-  $('#appli').hidden = true; $('#connexion').hidden = false; $('#app').innerHTML = ''; $('#nav').innerHTML = '';
+  generation++; garder(null); S = null; moi = null; ecran = 'accueil'; mode = 'taches';
+  $('#appli').hidden = true; $('#hors').hidden = true; $('#connexion').hidden = false; $('#app').innerHTML = ''; $('#nav').innerHTML = '';
 }
 
 // Les photos sont réduites sur le téléphone avant l'envoi
@@ -595,12 +639,15 @@ async function reduire(fichier) {
 
 // La même saisie renvoyée après une coupure garde le même numéro
 let enSuspens = null;
+// Un appui de trop ne doit pas enregistrer une opération d'argent
+const SUR = { confirmer: 'Vous avez bien reçu cet argent ?', perte: 'Passer ce crédit en perte ?', ecart: 'Retenir cet écart comme manque ?', debloquer: 'Débloquer ce vendeur ?', payercom: 'La commission a bien été payée ?', annuler: 'Annuler cette saisie ?' };
 async function envoyer(action, donnees) {
-  if (occupe) return false;
+  if (occupe || (SUR[action] && !confirm(SUR[action]))) return false;
   occupe = true; document.body.classList.add('attente');
+  dire('Envoi…');
   const signature = action + JSON.stringify(donnees);
   if (!enSuspens || enSuspens.signature !== signature) enSuspens = { signature, cle: crypto.randomUUID() };
-  try { const j = await appeler(action, donnees, enSuspens.cle); enSuspens = null; dire(j.message); rendre(); return true; }
+  try { const j = await appeler(action, donnees, enSuspens.cle); enSuspens = null; dire(j.message || 'Enregistré.'); rendre(); return true; }
   catch (err) { if (!err.inconnu) enSuspens = null; dire(err.message, true); return false; }
   finally { occupe = false; document.body.classList.remove('attente'); }
 }
@@ -622,18 +669,53 @@ function exporter() {
   dire('Sauvegarde enregistrée sur cet appareil.');
 }
 
-$('#devise').onchange = (e) => { devise = e.target.value; rendre(); };
+// Après un nouvel affichage du même écran, les volets ouverts le restent
+let brouillon = false, dessine = '';
+const dessiner = rendre;
+rendre = () => {
+  const ici = moi + ecran + mode;
+  const ouverts = ici === dessine ? [...document.querySelectorAll('#app details[open]>summary')].map((s) => s.textContent) : [];
+  dessiner();
+  document.querySelectorAll('#app details>summary').forEach((s) => { if (ouverts.includes(s.textContent)) s.parentElement.open = true; });
+  dessine = ici; brouillon = false;
+};
+
+// Au retour dans l'application, les chiffres sont relus sans effacer une saisie commencée
+async function actualiser(demande) {
+  if (!S || occupe || (!demande && brouillon)) return;
+  const avant = JSON.stringify(S);
+  try {
+    await appeler();
+    if (demande || (!brouillon && JSON.stringify(S) !== avant)) rendre();
+    if (demande) dire('Chiffres à jour.');
+  } catch (err) { if (demande) dire(err.message, true); }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) actualiser(false); });
+addEventListener('offline', () => dire('Plus de connexion internet.', true));
+addEventListener('online', () => { if (!$('#hors').hidden) location.reload(); else { dire('Connexion revenue.'); actualiser(false); } });
+addEventListener('popstate', (e) => { if (S && e.state) { ecran = e.state.ecran; mode = e.state.mode; rendre(); scrollTo(0, 0); } });
+
+try { devise = localStorage.getItem('gt-devise') || 'XOF'; } catch (e) { /* navigation privée */ }
+$('#devise').value = devise;
+$('#devise').onchange = (e) => { devise = e.target.value; try { localStorage.setItem('gt-devise', devise); } catch (err) { /* navigation privée */ } rendre(); };
+$('#actualiser').onclick = () => actualiser(true);
+$('#reessayer').onclick = () => location.reload();
+$('#msg').onclick = () => { $('#msg').style.display = 'none'; };
+$('#voirMdp').onchange = (e) => { $('#formConnexion').motdepasse.type = e.target.checked ? 'text' : 'password'; };
 $('#sortir').onclick = sortirDuCompte;
 $('#exporter').onclick = exporter;
 $('#formConnexion').onsubmit = async (e) => {
   e.preventDefault();
-  const f = e.target;
+  const f = e.target, b = f.querySelector('button');
+  if (b.disabled) return;
+  b.disabled = true; b.textContent = 'Connexion…';
   try {
     await jetons('password', { email: f.email.value.trim(), password: f.motdepasse.value });
-    f.motdepasse.value = '';
     await appeler();
+    f.motdepasse.value = ''; f.motdepasse.type = 'password'; $('#voirMdp').checked = false;
     entrer();
   } catch (err) { dire(err.message, true); }
+  finally { b.disabled = false; b.textContent = 'Se connecter'; }
 };
 document.addEventListener('click', (e) => {
   if (!S) return;
@@ -644,8 +726,8 @@ document.addEventListener('click', (e) => {
     champQte.value = Math.max(1, Number(champQte.value || 0) + Number(pas.dataset.pas));
     apercu();
   }
-  if (m) { mode = m.dataset.m; ecran = 'accueil'; rendre(); }
-  if (n) { ecran = n.dataset.e; rendre(); scrollTo(0, 0); }
+  if (m) { mode = m.dataset.m; ecran = 'accueil'; history.pushState({ ecran, mode }, ''); rendre(); }
+  if (n) { if (n.dataset.e !== ecran) history.pushState({ ecran: n.dataset.e, mode }, ''); ecran = n.dataset.e; rendre(); scrollTo(0, 0); }
   if (a) {
     if (a.dataset.a === 'lot') { lotOuvert = lotOuvert === a.dataset.x ? null : a.dataset.x; rendre(); }
     else if (a.dataset.a === 'photo') voirPhoto(a);
@@ -653,6 +735,7 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.closest('#app')) brouillon = true;
   if (e.target.name === 'mode') e.target.form.querySelector('[data-mobile]').hidden = e.target.value !== 'mobile';
   const f = e.target.closest('form[data-f=vendre]'); if (!f) return;
   if (e.target.name === 'art') { f.pu.value = ''; f.pu.placeholder = invitePrix(article(S, f.art.value)); }
@@ -677,7 +760,11 @@ else if (session) {
   // Déjà connecté : pas de formulaire pendant que les données arrivent
   $('#connexion').hidden = true;
   dire('Chargement…');
-  appeler().then(() => { $('#msg').style.display = 'none'; entrer(); }).catch((err) => { dire(err.message, true); sortirDuCompte(); });
+  appeler().then(() => { $('#msg').style.display = 'none'; entrer(); }).catch((err) => {
+    // Sans réseau on reste connecté ; seul un refus du serveur renvoie à la connexion
+    dire(err.message, true);
+    if (err.inconnu) $('#hors').hidden = false; else sortirDuCompte();
+  });
 }
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
 </script>
