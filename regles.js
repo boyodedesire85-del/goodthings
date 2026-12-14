@@ -74,7 +74,19 @@ function prixAchat(x) {
 // Coût de revient d'un article : prix d'achat, augmenté de sa part des frais du lot (transport, douane…)
 function coutRevient(S, idArt) {
   const a = article(S, idArt);
-  if (!a || !a.achat) return null;
+  if (!a) return null;
+  // Commande notée en une fois : tout ce qui a été dépensé, partagé entre les articles
+  const duLot = actifs(S, S.articles).filter((y) => y.lot === a.lot);
+  if (a.commandee && duLot.every((y) => y.commandee)) {
+    const deps = actifs(S, S.depenses).filter((d) => d.lot === a.lot);
+    const paye = (y) => somme(deps.filter((d) => d.pourArticle === y.id), (d) => d.montant);
+    if (!paye(a)) return null;
+    // Articles commandés, puis ceux arrivés en bon état dès que la réception est notée
+    const recu = somme(actifs(S, S.stock).filter((m) => m.art === a.id && !m.de), (m) => m.qte);
+    const casses = somme(actifs(S, S.sorties).filter((s) => s.art === a.id && s.reception), (s) => s.qte);
+    return Math.round(somme(deps, (d) => d.montant) * paye(a) / somme(duLot, paye) / (recu - casses > 0 ? recu - casses : a.commandee));
+  }
+  if (!a.achat) return null;
   const arrives = actifs(S, S.stock).filter((m) => !m.de);
   let achats = 0;
   for (const x of actifs(S, S.articles).filter((y) => y.lot === a.lot)) {
@@ -380,11 +392,10 @@ function modifierArticle(S, o) {
   exiger(o.article, 'Nom de l’article obligatoire.');
   Object.assign(a, { nom: o.article, achat: prixAchat(o.achat), prix, min, com, comType: o.comType });
 }
-// Un lot saisi par erreur : rien reçu, rien vendu, rien dépensé
+// Une commande saisie par erreur : rien reçu, rien vendu. Ses dépenses partent avec elle
 function lotVide(S, id) {
   const arts = S.articles.filter((a) => a.lot === id).map((a) => a.id);
-  return !actifs(S, S.stock).some((m) => arts.includes(m.art)) && !actifs(S, S.ventes).some((v) => arts.includes(v.art))
-    && !actifs(S, S.depenses).some((d) => d.lot === id);
+  return !actifs(S, S.stock).some((m) => arts.includes(m.art)) && !actifs(S, S.ventes).some((v) => arts.includes(v.art));
 }
 
 // Comptage : chacun déclare ce qu'il a vraiment ; l'écart est noté, jamais corrigé tout seul
@@ -419,6 +430,7 @@ function refusCorrection(qui, x) {
   if (qui === 'D') return '';
   if (qui !== 'A') return 'Vous n’avez pas le droit de faire cela.';
   if (x.confirmee) return 'Déjà confirmée par celui qui a reçu : seul Désiré peut la corriger.';
+  if (x.saisiPar === 'A' && x.autres) return 'Désiré a ajouté des saisies à cette commande : lui seul peut l’annuler en entier.';
   if (x.saisiPar === 'A') return recente(x, 'A') ? '' : 'Plus de 24 h : seul Désiré peut corriger cette saisie.';
   return x.concerne === 'A' ? 'Cela vous concerne : seul Désiré peut annuler.' : '';
 }
@@ -445,7 +457,8 @@ function saisies(S) {
   ajoute(S.commissionsPayees, 'commission', (c) => c.v, (c) => 'Commission payée ' + f(c.montant) + ' · ' + nom(S, c.v));
   // Argent mis et lots : seul Désiré les annule
   ajoute(S.apports, 'apport', () => 'A', (a) => 'Apport ' + f(a.montant) + ' · ' + nom(S, a.personne) + ' · ' + (a.lot || 'argent à placer'));
-  ajoute(S.lots.filter((x) => lotVide(S, x.id)), 'lot', () => 'A', (x) => 'Lot ' + x.id + ' (rien reçu ni dépensé)');
+  ajoute(S.lots.filter((x) => !x.acheteur && lotVide(S, x.id)), 'lot', () => 'A', (x) => 'Commande ' + x.id + ' en entier (rien reçu ni vendu)');
+  l.filter((s) => s.type === 'lot').forEach((s) => { s.autres = actifs(S, S.depenses.concat(S.apports)).some((y) => y.lot === s.id && y.saisiPar !== s.saisiPar); });
   ajoute(S.lots.filter((x) => x.acheteur), 'achat', () => 'A', (x) => 'Achat ' + x.id + ' en entier · ' + nom(S, x.acheteur));
   ajoute(reinvests(S).filter((x) => x.valide), 'reinvest', () => 'A', (x) => 'Réinvestissement ' + f(x.montant) + ' · ' + x.lot);
   return l.sort((a, b) => b.date.localeCompare(a.date));
@@ -469,7 +482,7 @@ function annuler(S, o) {
   if (x.type === 'vente') [S.paiements, S.retours, S.creancesPerdues].forEach((l) => actifs(S, l).filter((y) => y.vente === x.id).forEach((y) => lignes.push(y.id)));
   if (x.type === 'achat') actifs(S, S.stock.concat(S.depenses, S.apports)).filter((y) => y.achatDe === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
   if (x.type === 'achat') exiger(!ventesActives(S).some((v) => article(S, v.art).lot === x.id), 'Des articles de cet achat sont déjà vendus : annulez d’abord ces ventes.');
-  if (x.type === 'lot') actifs(S, S.apports).filter((a) => a.lot === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
+  if (x.type === 'lot') actifs(S, S.apports.concat(S.depenses)).filter((a) => a.lot === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
   const avant = S.annulations.length;
   lignes.forEach((ligne) => S.annulations.push({ id: nouvelId(S), ligne, motif: o.motif, par: o.par, date: MAINTENANT, texte: ligne === x.id ? x.texte : '' }));
   if (!coherent(S)) {
@@ -502,6 +515,50 @@ function corriger(S, o) {
   liste.push(nouvelle);
   liees.forEach((a) => S.apports.push(Object.assign({}, a, { id: nouvelId(S), montant: m, lie: nouvelle.id, remplace: a.id })));
   if (!coherent(S)) defaire('Correction impossible : d’autres saisies en dépendent.');
+}
+
+// ---------- La commande en une fois ----------
+const TYPES_FRAIS = ['Transport en Chine', 'Avion', 'Bateau', 'Douane', 'Envoi et change', 'Livraison', 'Réception du colis', 'Autre'];
+const PAYE_AVEC = ['affaire', 'compte', 'poche'];
+// Un paiement sur une commande : « compte » = l'argent noté chez Désiré ; « poche » = aussi noté comme argent mis
+function payer(S, o) {
+  const id = nouvelId(S), devise = o.devise || 'XOF';
+  S.depenses.push({ id, date: MAINTENANT, lot: o.lot, poste: o.poste, montant: o.montant, par: o.argent === 'compte' ? 'D' : o.par, argent: o.argent,
+    ref: propre(o.ref), devise, montantOrigine: o.brut, taux: S.taux[devise], ...(o.precision ? { precision: o.precision } : {}), ...(o.pourArticle ? { pourArticle: o.pourArticle } : {}) });
+  if (o.argent === 'poche') S.apports.push({ id: nouvelId(S), date: MAINTENANT, lot: o.lot, personne: o.par, detenteur: o.par, montant: o.montant, lie: id });
+}
+// Vérifie toutes les lignes avant d'en écrire une seule
+function lireLignesFrais(S, o) {
+  return (o.frais || []).map((x, i) => {
+    const n = 'Frais ' + (i + 1) + ' : ';
+    exiger(TYPES_FRAIS.includes(x.type), n + 'choisissez le type.');
+    exiger(x.type !== 'Autre' || x.precision, n + 'précisez de quel frais il s’agit.');
+    exiger(String(x.ref || '').trim(), n + 'le reçu est obligatoire (numéro ou petite note).');
+    const argent = x.argent || o.argent;
+    exiger(PAYE_AVEC.includes(argent), n + 'dites avec quel argent il a été payé.');
+    return { poste: x.type, precision: propre(String(x.precision || '').trim().slice(0, 60)), ref: String(x.ref).trim().slice(0, 120), argent, devise: o.devise || 'XOF', brut: Number(x.montant), montant: enFCFA(S, x.montant, o.devise || 'XOF') };
+  });
+}
+function ajouterFrais(S, o) {
+  exiger(S.lots.some((l) => l.id === o.lot), 'Commande introuvable.');
+  const lignes = lireLignesFrais(S, o);
+  exiger(lignes.length, 'Ajoutez au moins un frais.');
+  lignes.forEach((x) => payer(S, { ...x, lot: o.lot, par: o.par }));
+  return somme(lignes, (x) => x.montant);
+}
+// Nouvelle commande, ou un article de plus sur une commande (o.lot)
+function passerCommande(S, o) {
+  exiger(PAYE_AVEC.includes(o.argent), 'Dites avec quel argent l’achat a été payé.');
+  exiger(String(o.ref || '').trim(), 'Le reçu de l’achat est obligatoire (numéro ou petite note).');
+  const devise = o.devise || 'XOF', montant = enFCFA(S, o.montant, devise), qte = entier(o.qte, 'Nombre d’articles');
+  const lignes = lireLignesFrais(S, o);
+  const lot = o.lot || 'LOT-' + String(S.lots.length + 1).padStart(3, '0');
+  if (o.lot) exiger(S.lots.some((l) => l.id === lot), 'Commande introuvable.');
+  const art = ajouterArticle(S, { lot, article: propre(o.article), achat: Math.max(1, Math.round(montant / qte)), prix: o.prix, min: o.min, com: o.com, comType: o.comType, qte: 0, fiche: { commandee: qte } });
+  if (!o.lot) S.lots.push({ id: lot, date: MAINTENANT.slice(0, 10), reservePct: o.res, pctAssocie: o.pct, accesAssocie: true });
+  payer(S, { lot, par: o.par, argent: o.argent, poste: 'Achat', montant, devise, brut: Number(o.montant), ref: String(o.ref).trim().slice(0, 120), pourArticle: art });
+  lignes.forEach((x) => payer(S, { ...x, lot, par: o.par }));
+  return lot;
 }
 
 // Reprise des commandes lancées avant l'application
