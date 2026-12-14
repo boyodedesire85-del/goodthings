@@ -404,13 +404,36 @@ function retenirEcart(S, id) {
   c.traite = true;
 }
 
+// Qui a saisi quoi, et quand : chaque ligne nouvelle le garde
+const identifiants = (S) => new Set(Object.values(S).filter(Array.isArray).flat().map((x) => x && x.id));
+function marquer(S, anciens, par) {
+  for (const liste of Object.values(S)) {
+    if (!Array.isArray(liste)) continue;
+    for (const x of liste) if (x && x.id && !anciens.has(x.id) && !x.saisiLe) Object.assign(x, { saisiPar: par, saisiLe: MAINTENANT });
+  }
+}
+// Augustin corrige ce qu'il a saisi pendant 24 h, ensuite c'est figé ; Désiré corrige toujours
+const DELAI_CORRECTION_H = 24;
+const recente = (x, qui) => x.saisiPar === qui && !!x.saisiLe && heures(x.saisiLe) < DELAI_CORRECTION_H;
+function refusCorrection(qui, x) {
+  if (qui === 'D') return '';
+  if (qui !== 'A') return 'Vous n’avez pas le droit de faire cela.';
+  if (x.confirmee) return 'Déjà confirmée par celui qui a reçu : seul Désiré peut la corriger.';
+  if (x.saisiPar === 'A') return recente(x, 'A') ? '' : 'Plus de 24 h : seul Désiré peut corriger cette saisie.';
+  return x.concerne === 'A' ? 'Cela vous concerne : seul Désiré peut annuler.' : '';
+}
+const peutCorriger = (qui, x) => !refusCorrection(qui, x);
+
 // Correction : on n'efface rien, on ajoute une ligne qui annule
 function saisies(S) {
   const f = (n) => n.toLocaleString('fr-FR') + ' F';
   const art = (id) => article(S, id).nom;
   const aug = (a, b) => (a === 'A' || b === 'A' ? 'A' : null);
   const l = [];
-  const ajoute = (liste, type, concerne, texte) => actifs(S, liste).filter((x) => !x.achatDe).forEach((x) => l.push({ id: x.id, type, concerne: concerne(x), texte: texte(x), date: x.date || '' }));
+  const ajoute = (liste, type, concerne, texte) => actifs(S, liste).filter((x) => !x.achatDe && !x.lie).forEach((x) => l.push({ id: x.id, type, concerne: concerne(x), texte: texte(x), date: x.saisiLe || x.date || '',
+    saisiPar: x.saisiPar, saisiLe: x.saisiLe, montant: x.montant,
+    confirmee: type === 'remise' && !!x.confirme,
+    montantCorrigeable: type === 'apport' || type === 'depense' || (type === 'remise' && !x.confirme && !x.pourAchat) }));
   ajoute(S.ventes, 'vente', (v) => v.v, (v) => 'Vente ' + v.id + ' · ' + v.qte + ' × ' + art(v.art) + ' à ' + f(v.pu) + ' · ' + nom(S, v.v));
   ajoute(S.paiements.filter((p) => (S.ventes.find((v) => v.id === p.vente) || {}).datePromise), 'paiement', (p) => p.par, (p) => 'Encaissement ' + f(p.montant) + ' · ' + p.vente);
   ajoute(S.reversements, 'remise', (r) => aug(r.de, r.vers) || r.de, (r) => 'Remise ' + f(r.montant) + ' · ' + nom(S, r.de) + ' → ' + nom(S, r.vers));
@@ -437,10 +460,12 @@ function coherent(S) {
 function annuler(S, o) {
   const x = saisies(S).find((s) => s.id === o.id);
   exiger(x, 'Choisissez la saisie à annuler.');
-  exiger(peutValider(o.par, x.concerne), 'Cela vous concerne : seul Désiré peut annuler.');
+  exiger(peutCorriger(o.par, x), refusCorrection(o.par, x));
   exiger(o.motif, 'Le motif est obligatoire.');
   exiger(!actifs(S, S.remboursements).some((r) => r.sortie === x.id), 'Un remboursement est lié à cette saisie : annulation impossible.');
   const lignes = [x.id];
+  // Une dépense payée de sa poche : l'argent mis noté avec elle part aussi
+  actifs(S, S.apports).filter((a) => a.lie === x.id).forEach((a) => lignes.push(a.id));
   if (x.type === 'vente') [S.paiements, S.retours, S.creancesPerdues].forEach((l) => actifs(S, l).filter((y) => y.vente === x.id).forEach((y) => lignes.push(y.id)));
   if (x.type === 'achat') actifs(S, S.stock.concat(S.depenses, S.apports)).filter((y) => y.achatDe === x.id).concat(S.articles.filter((a) => a.lot === x.id)).forEach((y) => lignes.push(y.id));
   if (x.type === 'achat') exiger(!ventesActives(S).some((v) => article(S, v.art).lot === x.id), 'Des articles de cet achat sont déjà vendus : annulez d’abord ces ventes.');
@@ -453,11 +478,38 @@ function annuler(S, o) {
   }
 }
 
+// Se tromper de montant : l'ancienne ligne reste, barrée, et une ligne corrigée la remplace
+function corriger(S, o) {
+  const x = saisies(S).find((s) => s.id === o.id);
+  exiger(x, 'Choisissez la saisie à corriger.');
+  exiger(peutCorriger(o.par, x), refusCorrection(o.par, x));
+  exiger(x.montantCorrigeable, 'Le montant de cette saisie ne se change pas : annulez-la puis notez-la à nouveau.');
+  exiger(o.motif, 'Le motif est obligatoire.');
+  const m = entier(o.montant, 'Montant');
+  exiger(m !== x.montant, 'C’est déjà ce montant.');
+  const liste = { apport: S.apports, depense: S.depenses, remise: S.reversements }[x.type];
+  const ancienne = liste.find((y) => y.id === x.id);
+  const liees = actifs(S, S.apports).filter((a) => a.lie === x.id);
+  const avant = { annulations: S.annulations.length, apports: S.apports.length, depenses: S.depenses.length, reversements: S.reversements.length };
+  const defaire = (message) => { Object.entries(avant).forEach(([k, n]) => { S[k].length = n; }); throw new Error(message); };
+  [ancienne, ...liees].forEach((y) => S.annulations.push({ id: nouvelId(S), ligne: y.id, motif: o.motif, par: o.par, date: MAINTENANT, texte: y === ancienne ? x.texte + ' (corrigé : ' + m.toLocaleString('fr-FR') + ' F)' : '' }));
+  if (x.type === 'remise') {
+    const vendeur = S.personnes.find((p) => p.id === ancienne.de).role === 'vendeur';
+    const dispo = Math.max(0, vendeur ? caisseVendeur(S, ancienne.de).aDeclarer : enMain(S, ancienne.de));
+    if (m > dispo) defaire('Vous ne pouvez déclarer que ' + dispo + ' FCFA.');
+  }
+  const nouvelle = Object.assign({}, ancienne, { id: nouvelId(S), montant: m, remplace: ancienne.id }, x.type === 'depense' && ancienne.devise ? { devise: 'XOF', montantOrigine: m, taux: 1 } : {});
+  liste.push(nouvelle);
+  liees.forEach((a) => S.apports.push(Object.assign({}, a, { id: nouvelId(S), montant: m, lie: nouvelle.id, remplace: a.id })));
+  if (!coherent(S)) defaire('Correction impossible : d’autres saisies en dépendent.');
+}
+
 // Reprise des commandes lancées avant l'application
 function ajouterArticle(S, o) {
   const prix = entier(o.prix, 'Prix de vente'), min = entier(o.min, 'Prix minimum'), com = entier(o.com, 'Commission');
   exiger(min <= prix, 'Le minimum dépasse le prix de vente.');
   exiger(o.article, 'Nom de l’article obligatoire.');
+  exiger(/\p{L}/u.test(o.article), 'Nom de l’article : écrivez un nom (ex. Écouteurs), pas seulement un chiffre.');
   const qte = Number(o.qte || 0);
   exiger(Number.isInteger(qte) && qte >= 0, 'Quantité reçue incorrecte.');
   const id = 'ART-' + String(S.articles.length + 1).padStart(3, '0');

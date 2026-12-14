@@ -208,6 +208,85 @@ const form = (action, h, bouton) => {
 };
 const grille = (h) => `<div class="grille">${h}</div>`;
 const bouton = (action, arg, texte) => `<button class="sec" data-a="${action}" data-x="${esc(arg)}">${texte}</button>`;
+// Les étapes d'un lot, dans l'ordre où elles arrivent
+const ETAPES = [['Achat', 'Marchandise achetée'], ['Transport en Chine', 'Transport en Chine'], ['Fret', 'Fret (bateau ou avion)'], ['Douane', 'Douane']];
+const ETAPES_FIN = [['Livraison locale', 'Livraison'], ['Envoi et change', 'Frais d’envoi et de change'], ['Autre', 'Autres frais']];
+const AIDE_ARGENT = '<div class="mut"><b>Argent mis</b> : ce qu’une personne apporte dans le lot, et qu’elle récupérera. <b>Dépense</b> : ce qui a été payé. Payer un frais n’est pas « mettre de l’argent ».</div>';
+const avecQuelArgent = () => choix('Payé avec quel argent ?', 'argent', [['', '— choisir —'], ['affaire', 'Argent de l’affaire que je détiens'], ['poche', 'Mon argent : il compte comme argent mis dans le lot']]).replace('<select ', '<select required ');
+function formArgentMis(lot) {
+  return form('apport', `<input type="hidden" name="lot" value="${lot}">` + (moi === 'D' ? choix('Qui met cet argent ?', 'de', [['D', 'Désiré'], ['A', 'Augustin']]) : '<div class="mut">Votre argent à vous, que vous ajoutez à ce lot.</div>') +
+    montantDevise('Montant mis', 'montant') + choix('Devise', 'devise', DEVISES), 'Ajouter cet argent au lot');
+}
+function formFrais(lot, poste) {
+  return form('depense', `<input type="hidden" name="lot" value="${lot}"><input type="hidden" name="poste" value="${poste}">` +
+    montantDevise('Montant payé', 'montant') + choix('Devise payée', 'devise', DEVISES) + avecQuelArgent() + champ('Reçu (numéro ou petite note)', 'ref'), 'Noter ce paiement');
+}
+function blocEtapes(l) {
+  const dep = actifs(S, S.depenses).filter((d) => d.lot === l.id);
+  const apports = actifs(S, S.apports).filter((a) => a.lot === l.id);
+  const arts = articlesActifs().filter((a) => a.lot === l.id);
+  const recu = somme(actifs(S, S.stock).filter((m) => !m.de && arts.some((a) => a.id === m.art)), (m) => m.qte);
+  let n = 0;
+  const etape = (titre, etat, h) => pli(`${++n}. ${titre} <span class="puce ${etat ? 'ok' : ''}">${etat || 'à faire'}</span>`, h);
+  const liste = (d) => d.map((x) => row(`${x.poste}<div class="mut">payé par ${nom(S, x.par)}${x.ref ? ' · reçu : ' + esc(x.ref) : ''}</div>`, F(x.montant))).join('');
+  const frais = ([poste, titre]) => { const d = dep.filter((x) => x.poste === poste); return etape(titre, d.length ? F(somme(d, (x) => x.montant)) : '', liste(d) + formFrais(l.id, poste)); };
+  const envois = actifs(S, S.reversements).filter((r) => r.de === 'D' && r.vers === 'A');
+  let h = '<h2>Étapes du lot</h2>' + AIDE_ARGENT;
+  h += etape('La commande', arts.length ? arts.length + ' article(s)' : '', arts.map((a) => row(esc(a.nom), F(a.prix))).join('') +
+    pli('Ajouter un article à cette commande', form('article', `<input type="hidden" name="lot" value="${l.id}">` + champsArticle(), 'Ajouter')));
+  h += etape('Argent mis dans le lot', apports.length ? F(somme(apports, (a) => a.montant)) : '', apports.map((a) => row(nom(S, a.personne), F(a.montant))).join('') + formArgentMis(l.id));
+  h += etape('Argent envoyé par Désiré à Augustin', envois.length ? F(somme(envois, (r) => r.montant)) : '',
+    envois.map((r) => row(r.confirme ? 'reçu et confirmé' : 'à confirmer par Augustin', F(r.montant))).join('') +
+    (moi === 'D' ? '<div class="mut">D’abord votre argent à l’étape 2, puis déclarez ici ce que vous lui envoyez : sinon l’argent reste noté chez vous.</div>' + form('versAssocie', nombre('Montant envoyé (F)', 'montant') + champsRemise(), 'Déclarer l’envoi')
+      : '<div class="mut">Désiré déclare son envoi, vous le confirmez ici. S’il manque, demandez-le-lui.</div>' + aConfirmer('A')));
+  h += ETAPES.map(frais).join('');
+  h += etape('Réception du colis', recu ? recu + ' article(s) reçu(s)' : '',
+    (moi === 'A' ? form('recevoir', choix('Article', 'art', arts.map((a) => [a.id, a.nom])) + nombre('Quantité arrivée (cassés compris)', 'qte') + nombre('Dont cassés', 'casse', 'value="0"') + champ('Photo des cassés', 'photo', 'file', 'accept="image/*"'), 'Enregistrer la réception')
+      : '<div class="mut">C’est Augustin qui note la réception.</div>') +
+    '<h2>Frais de réception</h2>' + liste(dep.filter((x) => x.poste === 'Réception')) + formFrais(l.id, 'Réception'));
+  h += ETAPES_FIN.map(frais).join('');
+  return h;
+}
+const formCommande = () => pli('Nouvelle commande (nouveau lot)', form('lot', '<div class="mut">D’abord ce que vous commandez. L’argent et les frais se notent ensuite, étape par étape.</div><input type="hidden" name="devise" value="XOF">' +
+  champ('Article', 'article', 'text', 'placeholder="ex. Écouteurs"') + nombre('Prix d’achat d’un article (F, jamais vu des vendeurs)', 'achat') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
+  choix('Commission', 'comType', [['pct', 'Pourcentage du prix vendu'], ['fixe', 'Montant fixe par article']]) + nombre('Commission (% ou F)', 'com'), 'Créer la commande'));
+
+// Ce qui vient d'être saisi : modifiable tant que les 24 h ne sont pas passées
+function blocRecentes() {
+  const l = saisies(S).filter((x) => recente(x, moi) && peutCorriger(moi, x));
+  if (!l.length) return '';
+  return '<h2>Une erreur ? Mes saisies des dernières 24 h</h2>' + l.slice(0, 12).map((x) => {
+    const reste = Math.max(1, Math.ceil(DELAI_CORRECTION_H - heures(x.saisiLe)));
+    return card(`<b>${esc(x.texte)}</b><div class="mut">Modifiable encore ${reste} h</div>` +
+      (x.montantCorrigeable ? pli('Corriger le montant', form('corriger', `<input type="hidden" name="id" value="${x.id}">` + nombre('Bon montant (F)', 'montant') + champ('Motif', 'motif', 'text', 'value="Erreur de saisie"'), 'Corriger')) : '') +
+      pli('Annuler cette saisie', form('annuler', `<input type="hidden" name="id" value="${x.id}">` + champ('Motif', 'motif', 'text', 'value="Erreur de saisie"'), 'Annuler cette saisie')));
+  }).join('');
+}
+
+// Ce qui sera enregistré, relu avant de valider
+function recapitulatif(action, d) {
+  const lot = d.lot, montant = () => enFCFA(S, d.montant, d.devise || 'XOF');
+  const somDe = (liste) => somme(actifs(S, liste).filter((x) => x.lot === lot), (x) => x.montant);
+  const f = (n) => n.toLocaleString('fr-FR') + ' F';
+  try {
+    if (action === 'apport') {
+      const m = montant(), de = moi === 'D' ? d.de : 'A';
+      return `ARGENT MIS dans ${lot} (ce n’est pas une dépense)\n\nPar : ${nom(S, de)}\nMontant : ${f(m)}\n\nAprès : ${f(somDe(S.apports) + m)} mis, pour ${f(somDe(S.depenses))} de dépenses.\n\nC’est juste ?`;
+    }
+    if (action === 'depense') {
+      const m = montant(), poche = d.argent === 'poche';
+      const reste = solde(S, moi) - (poche ? 0 : m);
+      return `DÉPENSE payée sur ${lot}\n\nPour : ${d.poste}\nMontant : ${f(m)}\nPayé avec : ${poche ? 'mon argent (ajouté aussi à l’argent mis)' : 'l’argent de l’affaire'}\n\nAprès : ${f(somDe(S.depenses) + m)} de dépenses, pour ${f(somDe(S.apports) + (poche ? m : 0))} mis.` +
+        (reste < 0 ? `\n\nATTENTION : il n’y a pas assez d’argent de l’affaire noté chez vous (il manquerait ${f(-reste)}). Vérifiez l’envoi de Désiré, ou choisissez « Mon argent ».` : '') + '\n\nC’est juste ?';
+    }
+    if (action === 'lot') return `NOUVELLE COMMANDE\n\nArticle : ${d.article}\nPrix de vente : ${d.prix} F (minimum ${d.min} F)\n` +
+      (Number(d.apD) ? `Argent de Désiré : ${d.apD}\n` : '') + (Number(d.apA) ? `Argent d’Augustin : ${d.apA}\n` : '') + '\nC’est juste ?';
+    if (action === 'recevoir') return `RÉCEPTION\n\n${d.qte} × ${article(S, d.art).nom}${Number(d.casse) ? ` dont ${d.casse} cassé(s)` : ''}\n\nC’est juste ?`;
+    if (action === 'versAssocie') return `ENVOI à Augustin\n\nMontant : ${f(Number(d.montant))}${d.pourAchat ? ' (argent neuf, pour un achat)' : ''}\n\nC’est juste ?`;
+    if (action === 'corriger') { const x = saisies(S).find((s) => s.id === d.id); return `CORRIGER\n\n${x.texte}\nNouveau montant : ${f(Number(d.montant))}\n\nC’est juste ?`; }
+  } catch (e) { return ''; }
+  return '';
+}
 const role = () => (moi === 'A' && mode === 'supervision' ? 'financeur' : S.personnes.find((p) => p.id === moi).role);
 const vendeurs = () => S.personnes.filter((p) => p.role === 'vendeur');
 const lotsActifs = () => actifs(S, S.lots);
@@ -312,13 +391,14 @@ const VUES = {
   },
   associe: {
     accueil() {
-      return carteRegles() + (lotsActifs().length ? grille(lotsActifs().map((l) => {
+      return carteRegles() + formCommande() + (lotsActifs().length ? grille(lotsActifs().map((l) => {
         const b = bilanLot(S, l.id);
         return card(`<b>${l.id}</b> ${puce(l.date)}<div class="mut">Bénéfice à ce jour</div><div class="big ${b.benefice < 0 ? 'bad' : 'ok'}">${F(b.benefice)}</div>` +
           jauge(`Vendus ${b.vendu} sur ${b.recu}`, b.ecoule) + jauge('Mise récupérée', b.miseRecuperee) +
           row('Coût du lot', F(b.cout)) + row('Encaissé', F(b.encaisse)) + row('Restes à payer', F(b.restes)) +
-          row('Ma mise', F(b.apA)) + row('Ma part du bénéfice', l.pctAssocie + ' %'));
-      }).join('')) : card('Aucun lot pour le moment.'));
+          row('Ma mise', F(b.apA)) + row('Ma part du bénéfice', l.pctAssocie + ' %') +
+          bouton('lot', l.id, lotOuvert === l.id ? 'Fermer les étapes' : 'Remplir les étapes') + (lotOuvert === l.id ? blocEtapes(l) : ''));
+      }).join('')) : card('Aucun lot pour le moment.')) + blocRecentes();
     },
     vendre() {
       const c = commissions(S, moi);
@@ -335,7 +415,7 @@ const VUES = {
         pli('Réception d’une commande', form('recevoir', choix('Article', 'art', articlesActifs().map((a) => [a.id, `${a.lot} · ${a.nom}`])) + nombre('Quantité arrivée (cassés compris)', 'qte') +
           nombre('Dont cassés', 'casse', 'value="0"') + champ('Photo des cassés', 'photo', 'file', 'accept="image/*"'), 'Enregistrer la réception'));
     },
-    depense() { return formDepense(); },
+    depense() { return AIDE_ARGENT + formDepense() + blocRecentes(); },
     argent() {
       return hero('Argent de l’affaire que je détiens', F(solde(S, 'A'))) + '<h2>Remises à confirmer</h2>' + aConfirmer('A') + formConfier() +
         pli('Remettre de l’argent à Désiré', form('versDesire', nombre('Montant remis (F)', 'montant') + champsRemise(), 'Déclarer la remise')) +
@@ -373,7 +453,7 @@ const VUES = {
       const demandes = blocDemandes();
       return argent + verifs + alertes + '<h2>Remises à confirmer (reçues par moi)</h2>' + aConfirmer(moi) + (demandes || pertes || manques || vols ? '<h2>À décider</h2>' + demandes + pertes + manques + vols : '') + blocAchats() +
         blocEcarts() + (actifs(S, S.retours).length ? '<h2>Retours de clients</h2>' + card(actifs(S, S.retours).map((r) => { const v = S.ventes.find((x) => x.id === r.vente); return row(`${r.qte} × ${article(S, v.art).nom} (${nom(S, v.v)})`, r.rembourse ? `${F(r.rembourse)} rendus par ${nom(S, r.par)}` : 'rien à rendre'); }).join('')) : '') +
-        pli('Dernières ventes', listeVentes(ventesActives(S), true)) + blocPhotos() + (moi === 'D' ? blocComptage() : '') + blocCorrection();
+        pli('Dernières ventes', listeVentes(ventesActives(S), true)) + blocPhotos() + (moi === 'D' ? blocComptage() : '') + blocRecentes() + blocCorrection();
     },
     quidoit() {
       const ventes = ventesActives(S);
@@ -397,6 +477,7 @@ const VUES = {
             '<h2>Coûts</h2>' + actifs(S, S.depenses).filter((d) => d.lot === l.id).map((d) => row(`${d.poste}<div class="mut">payé par ${nom(S, d.par)}${d.ref ? ' · reçu : ' + d.ref : ''}</div>`, F(d.montant)) + (d.photo ? bouton('photo', d.photo, 'Voir le reçu') : '')).join('') +
             (moi === 'D' ? `<form data-f="acces"><input type="hidden" name="lot" value="${l.id}">` + nombre('Part d’Augustin dans le bénéfice (%)', 'pct', `value="${l.pctAssocie}" max="100"`) + (l.acheteur ? nombre(`Part de ${nom(S, l.acheteur)} (%)`, 'pctM', `value="${l.pctAcheteur || 0}" max="100"`) : '') + '<button>Enregistrer</button></form>'
               : row('Part d’Augustin', l.pctAssocie + ' % (fixée par Désiré)'));
+          h += blocEtapes(l);
           h += '<h2>Marge par article (au prix normal)</h2>' + articlesActifs().filter((a) => a.lot === l.id).map((a) => {
               const c = coutRevient(S, a.id);
               return row(`${a.nom}<div class="mut">${c === null ? 'prix d’achat à compléter' : `achat ${F(a.achat)} · revient ${F(c)} · vente ${F(a.prix)}`}</div>`, c === null ? '—' : F(a.prix - c - commissionVente(a, 1, a.prix)));
@@ -407,7 +488,7 @@ const VUES = {
         }
         return card(h);
       }).join('');
-      return (liste ? grille(liste) : card('Aucun lot pour le moment. Commencez plus bas par « Reprendre une commande déjà lancée » ou « Nouveau lot ».')) + '<h2>Argent des lots</h2>' + blocArgent() + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Apport de Désiré', 'apD') + montantDevise('Apport d’Augustin (vide = aucun)', 'apA') +
+      return (liste ? grille(liste) : card('Aucun lot pour le moment. Commencez plus bas par « Reprendre une commande déjà lancée » ou « Nouveau lot ».')) + '<h2>Argent des lots</h2>' + blocArgent() + '<h2>Ajouter</h2>' + blocReprise() + '<details class="pli"><summary>Nouveau lot</summary>' + form('lot', choix('Devise des apports', 'devise', DEVISES) + montantDevise('Argent mis par Désiré (vide = plus tard)', 'apD') + montantDevise('Argent mis par Augustin (vide = plus tard)', 'apA') +
         (moi === 'D' ? nombre('Part d’Augustin dans le bénéfice (%)', 'pct', 'value="0" max="100"') + nombre('Réserve (%)', 'res', `value="${S.reglages.reservePct}" max="100"`) : '<div class="mut">La part de chacun et la réserve sont fixées par Désiré.</div>') +
         champ('Article', 'article') + nombre('Prix d’achat d’un article (F, jamais vu des vendeurs)', 'achat') + nombre('Prix de vente (F)', 'prix') + nombre('Prix minimum (F)', 'min') +
         choix('Commission', 'comType', [['pct', 'Pourcentage du prix vendu'], ['fixe', 'Montant fixe par article']]) + nombre('Commission (% ou F)', 'com'), 'Créer le lot') + '</details>';
@@ -458,6 +539,7 @@ function texteRegles(p) {
     'Casse : photo obligatoire. Article manquant sans explication : retenu sur vos commissions. Vol : Désiré décide au cas par cas.',
     'Tout se note avec une preuve. Rien ne s’efface : une erreur s’annule avec un motif.'];
   if (p === 'A') {
+    l.push('Vos saisies se corrigent ou s’annulent pendant 24 heures. Ensuite, seul Désiré peut le faire.');
     l.push('Vous partagez le bénéfice des lots selon la part fixée. Un lot en perte est supporté par Désiré.',
       'Vous ne validez rien de ce qui vous concerne. Désiré seul change les règles, les parts et les accès.');
   } else {
@@ -477,12 +559,12 @@ function carteRegles() {
 }
 function formDepense() {
   return form('depense', choix('Lot', 'lot', lotsActifs().map((l) => [l.id, l.id])) + choix('Poste', 'poste', ['Achat', 'Transport en Chine', 'Fret', 'Douane', 'Livraison locale', 'Envoi et change', 'Réception', 'Autre'].map((x) => [x, x])) +
-    montantDevise('Montant', 'montant') + choix('Devise payée', 'devise', DEVISES) + champ('Reçu (numéro ou petite note)', 'ref'), 'Enregistrer la dépense');
+    montantDevise('Montant payé', 'montant') + choix('Devise payée', 'devise', DEVISES) + avecQuelArgent() + champ('Reçu (numéro ou petite note)', 'ref'), 'Enregistrer la dépense');
 }
 function blocArgent() {
   const envois = actifs(S, S.reversements).filter((r) => r.de === 'D');
-  return pli('J’ai payé une dépense', formDepense()) +
-    pli('Ajouter de l’argent à un lot', form('apport', choix('Lot', 'lot', lotsActifs().map((l) => [l.id, l.id])) +
+  return AIDE_ARGENT + pli('J’ai payé une dépense', formDepense()) +
+    pli('Mettre de l’argent dans un lot (pas une dépense)', form('apport', choix('Lot', 'lot', lotsActifs().map((l) => [l.id, l.id])) +
       choix('Argent de', 'de', moi === 'D' ? [['D', 'Désiré'], ['A', 'Augustin']] : [['A', 'Augustin']]) +
       montantDevise('Montant', 'montant') + choix('Devise', 'devise', DEVISES), 'Ajouter')) +
     (moi === 'D' ? pli('Envoyer de l’argent à Augustin', form('versAssocie', nombre('Montant envoyé (F)', 'montant') + champsRemise() +
@@ -514,7 +596,7 @@ function blocEcarts() {
     (c.ecart < 0 && S.personnes.find((p) => p.id === c.personne).role === 'vendeur' && peutValider(moi, c.personne) ? bouton('ecart', c.id, 'Retenir comme manque') : ''), 'alert w')).join('');
 }
 function blocCorrection() {
-  const l = saisies(S).filter((x) => peutValider(moi, x.concerne));
+  const l = saisies(S).filter((x) => peutCorriger(moi, x));
   const faites = S.annulations.filter((a) => a.texte);
   return '<details class="pli"><summary>Corriger une saisie erronée</summary>' +
     form('annuler', choix('Saisie à annuler', 'id', l.map((x) => [x.id, x.texte])) + champ('Motif', 'motif'), 'Annuler cette saisie') +
@@ -717,7 +799,7 @@ function entrer() {
   rendre();
 }
 function sortirDuCompte() {
-  generation++; garder(null); S = null; moi = null; ecran = 'accueil'; mode = 'taches';
+  generation++; garder(null); S = null; moi = null; ecran = 'accueil'; mode = 'taches'; lotOuvert = null;
   $('#appli').hidden = true; $('#hors').hidden = true; $('#connexion').hidden = false; $('#app').innerHTML = ''; $('#nav').innerHTML = '';
 }
 
@@ -736,7 +818,9 @@ let enSuspens = null;
 // Un appui de trop ne doit pas enregistrer une opération d'argent
 const SUR = { confirmer: 'Vous avez bien reçu cet argent ?', perte: 'Passer ce crédit en perte ?', ecart: 'Retenir cet écart comme manque ?', debloquer: 'Débloquer ce vendeur ?', payercom: 'La commission a bien été payée ?', annuler: 'Annuler cette saisie ?', acheter: 'Enregistrer cet achat ? Vérifiez les quantités et les prix.', deciderReinvest: 'Confirmer votre décision ?', confier: 'Déclarer cette remise d’argent ?' };
 async function envoyer(action, donnees) {
-  if (occupe || (SUR[action] && !confirm(SUR[action]))) return false;
+  if (occupe) return false;
+  const question = recapitulatif(action, donnees) || SUR[action];
+  if (question && !confirm(question)) return false;
   occupe = true; document.body.classList.add('attente');
   dire('Envoi…');
   const signature = action + JSON.stringify(donnees);
