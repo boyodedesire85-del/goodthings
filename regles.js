@@ -423,12 +423,18 @@ function marquer(S, anciens, par) {
     for (const x of liste) if (x && x.id && !anciens.has(x.id) && !x.saisiLe) Object.assign(x, { saisiPar: par, saisiLe: MAINTENANT });
   }
 }
-// Augustin corrige ce qu'il a saisi pendant 24 h, ensuite c'est figé ; Désiré corrige toujours
+// Augustin et les vendeurs corrigent ce qu'ils ont saisi pendant 24 h, ensuite c'est figé ; Désiré corrige toujours.
+// Un vendeur ne peut qu'annuler, et seulement ses propres saisies.
 const DELAI_CORRECTION_H = 24;
 const recente = (x, qui) => x.saisiPar === qui && !!x.saisiLe && heures(x.saisiLe) < DELAI_CORRECTION_H;
 function refusCorrection(qui, x) {
   if (qui === 'D') return '';
-  if (qui !== 'A') return 'Vous n’avez pas le droit de faire cela.';
+  if (qui !== 'A') {
+    if (x.saisiPar !== qui) return 'Vous ne pouvez annuler que vos propres saisies.';
+    if (x.confirmee) return 'Déjà confirmée par celui qui a reçu : seul Désiré peut la corriger.';
+    if (x.suite) return 'Cette saisie a déjà eu une suite (décision, paiement de commission…) : prévenez Désiré.';
+    return recente(x, qui) ? '' : 'Plus de 24 h : prévenez Désiré.';
+  }
   if (x.confirmee) return 'Déjà confirmée par celui qui a reçu : seul Désiré peut la corriger.';
   if (x.saisiPar === 'A' && x.autres) return 'Désiré a ajouté des saisies à cette commande : lui seul peut l’annuler en entier.';
   if (x.saisiPar === 'A') return recente(x, 'A') ? '' : 'Plus de 24 h : seul Désiré peut corriger cette saisie.';
@@ -461,7 +467,23 @@ function saisies(S) {
   l.filter((s) => s.type === 'lot').forEach((s) => { s.autres = actifs(S, S.depenses.concat(S.apports)).some((y) => y.lot === s.id && y.saisiPar !== s.saisiPar); });
   ajoute(S.lots.filter((x) => x.acheteur), 'achat', () => 'A', (x) => 'Achat ' + x.id + ' en entier · ' + nom(S, x.acheteur));
   ajoute(reinvests(S).filter((x) => x.valide), 'reinvest', () => 'A', (x) => 'Réinvestissement ' + f(x.montant) + ' · ' + x.lot);
+  // Ce que quelqu'un d'autre a fait après coup sur une saisie : un vendeur ne peut plus l'annuler seul
+  l.forEach((s) => { s.suite = suiteParUnAutre(S, s); });
   return l.sort((a, b) => b.date.localeCompare(a.date));
+}
+function suiteParUnAutre(S, s) {
+  const autre = (y) => y.saisiPar !== s.saisiPar;
+  if (s.type === 'vente') {
+    const v = S.ventes.find((x) => x.id === s.id);
+    return [S.paiements, S.retours, S.creancesPerdues].some((l) => actifs(S, l).some((y) => y.vente === s.id && autre(y)))
+      || actifs(S, S.commissionsPayees).some((c) => c.v === v.v && (c.saisiLe || c.date || '') > (s.saisiLe || ''));
+  }
+  if (s.type === 'sortie') {
+    const x = S.sorties.find((y) => y.id === s.id);
+    return !!x.decidee || (x.aRembourser !== undefined && x.aRembourser !== null) || actifs(S, S.remboursements).some((r) => r.sortie === s.id);
+  }
+  if (s.type === 'achat') return actifs(S, S.stock.concat(S.depenses, S.apports)).some((y) => y.achatDe === s.id && autre(y));
+  return false;
 }
 function coherent(S) {
   return S.articles.every((a) => S.personnes.every((p) => stockDe(S, a.id, p.id) >= 0))

@@ -292,7 +292,7 @@ function blocRecentes() {
   return '<h2>Une erreur ? Mes saisies des dernières 24 h</h2>' + l.slice(0, 12).map((x) => {
     const reste = Math.max(1, Math.ceil(DELAI_CORRECTION_H - heures(x.saisiLe)));
     return card(`<b>${esc(x.texte)}</b><div class="mut">Modifiable encore ${reste} h</div>` +
-      (x.montantCorrigeable ? pli('Corriger le montant', form('corriger', `<input type="hidden" name="id" value="${x.id}">` + nombre('Bon montant (F)', 'montant') + champ('Motif', 'motif', 'text', 'value="Erreur de saisie"'), 'Corriger')) : '') +
+      (x.montantCorrigeable && (moi === 'D' || moi === 'A') ? pli('Corriger le montant', form('corriger', `<input type="hidden" name="id" value="${x.id}">` + nombre('Bon montant (F)', 'montant') + champ('Motif', 'motif', 'text', 'value="Erreur de saisie"'), 'Corriger')) : '') +
       pli('Annuler cette saisie', form('annuler', `<input type="hidden" name="id" value="${x.id}">` + champ('Motif', 'motif', 'text', 'value="Erreur de saisie"'), 'Annuler cette saisie')));
   }).join('');
 }
@@ -400,7 +400,7 @@ const VUES = {
         card(`<div class="mut">Ma commission à recevoir</div><div class="big">${F(com.due)}</div>` +
           row('Gagnée', F(com.acquise)) + row('Retenue (manque)', F(com.retenue)) + row('Déjà payée', F(com.payee)) +
           (com.resteARetenir ? row('Encore à retenir', F(com.resteARetenir), 'warn') : '')) +
-        pli('Mes dernières ventes', listeVentes(ventesActives(S).filter((v) => v.v === moi))) +
+        pli('Mes dernières ventes', listeVentes(ventesActives(S).filter((v) => v.v === moi))) + blocRecentes() +
         '<h2>Mon stock</h2>' + (S.articles.filter((a) => bilanStock(S, a.id, moi).recu > 0).map((a) => {
           const b = bilanStock(S, a.id, moi);
           return card(ligne(a.nom, `${F(a.prix)} · minimum ${F(a.min)}`, `${b.reste}<div class="mut">en stock</div>`) +
@@ -582,6 +582,7 @@ function texteRegles(p) {
     l.push('Vous partagez le bénéfice des lots selon la part fixée. Un lot en perte est supporté par Désiré.',
       'Vous ne validez rien de ce qui vous concerne. Désiré seul change les règles, les parts et les accès.');
   } else {
+    l.push('Une erreur ? Vous pouvez annuler votre saisie pendant 24 heures (Accueil), puis la refaire. Ensuite, prévenez Désiré.');
     l.splice(3, 0, `Argent à remettre sous ${r.delaiH} heures, ou dès ${r.plafond.toLocaleString('fr-FR')} FCFA. En retard : pas de nouveau stock.`);
   }
   if (estAcheteur(S, p)) {
